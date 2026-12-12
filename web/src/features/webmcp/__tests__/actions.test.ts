@@ -77,6 +77,7 @@ function apiKey(key = 'sk-secret'): ApiKey {
     group: 'default',
     auto_groups: [],
     cross_group_retry: false,
+        allow_user_quota_query: false,
     model_limits_enabled: false,
     model_limits: '',
     allow_ips: '',
@@ -344,6 +345,7 @@ test('creating an unlimited key returns the secret once and stores no separate c
       remain_quota: 0,
       expired_time: -1,
       cross_group_retry: false,
+        allow_user_quota_query: false,
     }),
     current
   )

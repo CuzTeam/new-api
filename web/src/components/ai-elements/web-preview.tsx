@@ -18,6 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 'use client'
 
+/* The preview iframe intentionally combines allow-scripts with
+   allow-same-origin so the sandboxed document can run and report back. */
+/* oxlint-disable react/iframe-missing-sandbox */
+
 import { ChevronDownIcon } from 'lucide-react'
 import {
   type ComponentProps,
@@ -272,7 +276,7 @@ export const WebPreviewConsole = ({
           {logs.length === 0 ? (
             <p className='text-muted-foreground'>{t('No console output')}</p>
           ) : (
-            logs.map((log, index) => (
+            logs.map((log) => (
               <div
                 className={cn(
                   'text-xs',
@@ -280,7 +284,7 @@ export const WebPreviewConsole = ({
                   log.level === 'warn' && 'text-warning',
                   log.level === 'log' && 'text-foreground'
                 )}
-                key={`${log.timestamp.getTime()}-${index}`}
+                key={`${log.timestamp.getTime()}-${log.message}`}
               >
                 <span className='text-muted-foreground'>
                   {dayjs(log.timestamp).format('HH:mm:ss')}

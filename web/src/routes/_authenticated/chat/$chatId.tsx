@@ -16,6 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+
+/* The preset chat iframe needs both allow-scripts and allow-same-origin:
+   the embedded chat app must run and keep its own origin storage. */
+/* oxlint-disable react/iframe-missing-sandbox */
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { Loader2, MessageCircleWarning } from 'lucide-react'
 import { useMemo } from 'react'
@@ -158,6 +162,7 @@ function ChatRouteComponent() {
       src={iframeSrc}
       key={iframeSrc}
       className='h-full w-full border-0'
+      sandbox='allow-scripts allow-same-origin allow-forms allow-popups'
       allow='camera; microphone'
       title={`Chat preset: ${preset.name}`}
     />

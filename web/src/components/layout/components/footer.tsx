@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { HtmlContent } from '@/components/html-content'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { cn } from '@/lib/utils'
@@ -123,9 +124,10 @@ export function Footer(props: FooterProps) {
         {/* Custom area: free-form HTML configured in System Settings → Site,
             rendered unwrapped at the top of the footer. */}
         {footerHtml && (
-          <div
+          <HtmlContent
+            variant='embedded'
+            content={footerHtml}
             className='custom-footer text-muted-foreground w-full text-sm'
-            dangerouslySetInnerHTML={{ __html: footerHtml }}
           />
         )}
 

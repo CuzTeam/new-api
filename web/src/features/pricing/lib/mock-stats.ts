@@ -315,8 +315,7 @@ export function buildGroupPerformance(model: PricingModel): GroupPerformance[] {
   const spec = PROFILE_SPECS[profile]
   const baseSeed = hashStringToSeed(model.model_name)
 
-  return targets
-    .slice()
+  return [...targets]
     .sort((a, b) => a.localeCompare(b))
     .map<GroupPerformance>((group) => {
       const rand = seededRandom(baseSeed ^ hashStringToSeed(group))
@@ -806,6 +805,19 @@ export type RateLimit = {
 }
 
 /** Build per-group RPM / TPM / RPD limits for the model. */
+
+function pickRateLimit(
+  isHeavy: boolean,
+  isLight: boolean,
+  heavy: number,
+  light: number,
+  base: number
+): number {
+  if (isHeavy) return heavy
+  if (isLight) return light
+  return base
+}
+
 export function buildRateLimits(model: PricingModel): RateLimit[] {
   const groups = (model.enable_groups ?? []).filter((g) => g && g !== 'auto')
   const targets = groups.length > 0 ? groups : ['default']
@@ -813,12 +825,11 @@ export function buildRateLimits(model: PricingModel): RateLimit[] {
   const baseSeed = hashStringToSeed(`${model.model_name}:rl`)
   const isHeavy = cat === 'image' || cat === 'video'
   const isLight = cat === 'embedding'
-  const baseRpm = isHeavy ? 60 : isLight ? 5_000 : 500
-  const baseTpm = isHeavy ? 0 : isLight ? 1_000_000 : 200_000
-  const baseRpd = isHeavy ? 1_000 : isLight ? 100_000 : 10_000
+  const baseRpm = pickRateLimit(isHeavy, isLight, 60, 5_000, 500)
+  const baseTpm = pickRateLimit(isHeavy, isLight, 0, 1_000_000, 200_000)
+  const baseRpd = pickRateLimit(isHeavy, isLight, 1_000, 100_000, 10_000)
 
-  return targets
-    .slice()
+  return [...targets]
     .sort((a, b) => a.localeCompare(b))
     .map((group) => {
       const rand = seededRandom(baseSeed ^ hashStringToSeed(group))
@@ -837,6 +848,6 @@ export function formatRateLimit(value: number): string {
   if (value <= 0) return '—'
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
   if (value >= 1_000)
-    return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}K`
+    {return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}K`}
   return value.toLocaleString()
 }
