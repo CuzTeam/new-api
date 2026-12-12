@@ -71,10 +71,10 @@ export function Dialog({
       {trigger ? <DialogTrigger render={trigger} /> : null}
       <DialogContent
         className={cn(
-          // The dialog itself never scrolls: header/footer stay pinned and the
-          // body scrolls. On phones a long result would otherwise push the
-          // footer (and the fields below it) out of the centred dialog box.
-          'flex w-full flex-col gap-4 overflow-hidden p-4 sm:max-w-2xl sm:p-6',
+          // The body scrolls; header and footer stay pinned. When the header
+          // and footer alone exceed a short viewport the popup scrolls too,
+          // so its actions can never be clipped.
+          'flex w-full flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 sm:max-w-2xl sm:p-6',
           contentClassName,
           dialogContentMotionClassName
         )}
