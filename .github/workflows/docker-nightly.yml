@@ -1,14 +1,15 @@
 name: Publish GHCR image (nightly)
 
-# Nightly flow: every night at 02:00 Asia/Shanghai (18:00 UTC) the default
-# branch is built and published as
+# Nightly flow: every push to the default branch is built and published as
 #   ghcr.io/<repo>:nightly
 #   ghcr.io/<repo>:<short commit sha>
-# Release tags publish `latest` in docker-build.yml.
+# so `docker pull ghcr.io/<repo>:nightly` always resolves to the newest build
+# of main. Release tags publish `latest` in docker-build.yml.
 
 on:
-  schedule:
-    - cron: '0 18 * * *'
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 env:
@@ -136,7 +137,6 @@ jobs:
         run: |
           docker buildx imagetools create \
             -t ${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:nightly \
-            -t ${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }} \
             -t ${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.sha8 }} \
             ${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}-amd64 \
             ${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}-arm64
@@ -146,6 +146,5 @@ jobs:
           echo "### GHCR Nightly (multi-arch)" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           echo "${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:nightly" >> $GITHUB_STEP_SUMMARY
-          echo "${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}" >> $GITHUB_STEP_SUMMARY
           echo "${{ env.REGISTRY }}/${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.sha8 }}" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
