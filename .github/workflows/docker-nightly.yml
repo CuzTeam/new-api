@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image: ${{ steps.meta.outputs.image }}
+      sha: ${{ steps.meta.outputs.sha }}
       sha8: ${{ steps.meta.outputs.sha8 }}
       version: ${{ steps.meta.outputs.version }}
     permissions:
@@ -39,9 +40,11 @@ jobs:
         id: meta
         run: |
           IMAGE=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          SHA=$(git rev-parse HEAD)
           SHA8=$(git rev-parse --short=8 HEAD)
           VERSION="nightly-$(date -u +'%Y%m%d')-${SHA8}"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "sha8=$SHA8" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Publishing ghcr.io/$IMAGE:nightly / $SHA8 (build $VERSION)"
@@ -68,7 +71,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 1
-          ref: ${{ needs.prepare.outputs.sha8 }}
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: Write VERSION
         run: |
