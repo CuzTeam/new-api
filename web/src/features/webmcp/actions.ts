@@ -258,6 +258,7 @@ export async function createConsoleApiKey(
         group: group ?? '',
         auto_groups: [],
         cross_group_retry: group === 'auto',
+        allow_user_quota_query: false,
       },
       signal
     )
