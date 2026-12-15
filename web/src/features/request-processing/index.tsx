@@ -314,7 +314,6 @@ export function RequestProcessing() {
           {t('Request processing')}
         </SectionPageLayout.Title>
         <SectionPageLayout.Actions>
-          <NodeSyncIndicator topics={['options']} />
           <Button
             variant='outline'
             disabled={!instancesQuery.isSuccess}
@@ -333,6 +332,7 @@ export function RequestProcessing() {
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='space-y-4'>
+            <NodeSyncIndicator topics={['options']} />
             <p className='text-muted-foreground text-sm'>
               {t(
                 "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds."
