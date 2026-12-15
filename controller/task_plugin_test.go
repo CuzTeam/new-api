@@ -1177,6 +1177,10 @@ func TestTaskPluginRuntimeExposesDatabaseRevisionAheadOfLocalGeneration(t *testi
 	assert.Equal(t, "success", response.Data.LastRebuild.Status)
 	assert.Equal(t, syncedRevision, response.Data.LastRebuild.DatabaseRevision)
 	assert.Empty(t, response.Data.PluginErrors)
+	assert.Equal(t, jsplugin.SupportedCapabilities(), response.Data.SupportedCapabilities)
+	for _, capability := range []string{"request-retry@1", "request-state@1", "relay-complete@1", "resample-choose@1", "reply-usage@1"} {
+		assert.Contains(t, response.Data.SupportedCapabilities, capability)
+	}
 
 	active, ok := jsplugin.DefaultRegistry.Get(key)
 	require.True(t, ok)
