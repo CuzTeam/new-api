@@ -81,6 +81,9 @@ type Host struct {
 	// ParamOverride runs utils.paramOverride; nil leaves the utility
 	// unavailable on this host.
 	ParamOverride ParamOverrideFunc
+	// RelayComplete sends utils.relay.complete's internal model call; nil
+	// leaves the utility unavailable on this host.
+	RelayComplete RelayCompleteFunc
 	// Debug receives the console output of plugins and other debug lines;
 	// nil discards them.
 	Debug func(ctx context.Context, format string, args ...any)
