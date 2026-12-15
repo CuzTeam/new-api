@@ -127,6 +127,43 @@ type RequestPluginRejected struct {
 	Code string `json:"code"`
 }
 
+// RequestPluginRetryRecord is one accepted retry of a reply hook.
+type RequestPluginRetryRecord struct {
+	Instance   string `json:"instance"`
+	Code       string `json:"code"`
+	Attempt    int    `json:"attempt"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+// RequestPluginRelayCall is one internal model call of utils.relay.complete.
+type RequestPluginRelayCall struct {
+	Model        string `json:"model"`
+	Purpose      string `json:"purpose,omitempty"`
+	InputTokens  int    `json:"inputTokens"`
+	OutputTokens int    `json:"outputTokens"`
+	DurationMs   int64  `json:"durationMs"`
+	Status       string `json:"status"`
+}
+
+// RequestPluginSamples is the resample outcome of a request.
+type RequestPluginSamples struct {
+	Requested int  `json:"requested"`
+	OK        int  `json:"ok"`
+	Chosen    *int `json:"chosen,omitempty"`
+}
+
+// RequestPluginRuntime is the request-level summary of the request processing
+// extensions, shown as request_plugin_runtime in consume and error logs.
+type RequestPluginRuntime struct {
+	Attempts            int                        `json:"attempts"`
+	Retries             []RequestPluginRetryRecord `json:"retries,omitempty"`
+	StateBytes          int                        `json:"stateBytes"`
+	RelayCalls          []RequestPluginRelayCall   `json:"relay_calls,omitempty"`
+	Samples             *RequestPluginSamples      `json:"samples,omitempty"`
+	RetryDeniedReleased int                        `json:"retry_denied_released,omitempty"`
+	RetryExhausted      int                        `json:"retry_exhausted,omitempty"`
+}
+
 // Bounds of the public record on a log.
 const (
 	maxRequestPluginRecords     = 32

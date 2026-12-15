@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -30,6 +31,20 @@ import (
 
 const planContextKey = "request_plugin_plan"
 
+// bypassKey marks an internal host relay call (utils.relay.complete) that
+// runs no request processing plugin.
+const bypassKey = "request_plugin_bypass"
+
+// BypassPlugins keeps request processing plugins out of the rest of an
+// internal host relay call.
+func BypassPlugins(c *gin.Context) {
+	c.Set(bypassKey, true)
+}
+
+func pluginsBypassed(c *gin.Context) bool {
+	return c != nil && c.GetBool(bypassKey)
+}
+
 func planOf(c *gin.Context) *Plan {
 	if c == nil {
 		return nil
@@ -46,6 +61,9 @@ func planOf(c *gin.Context) *Plan {
 // the request, it starts capturing the response for Report; Reply starts it
 // for those a channel attempt brings.
 func Ingress(c *gin.Context, format types.RelayFormat) ([]relaycommon.RequestPluginStep, []relaycommon.RequestPluginRecord, *types.NewAPIError) {
+	if pluginsBypassed(c) {
+		return nil, nil, nil
+	}
 	plan := NewPlan()
 	if plan == nil {
 		return nil, nil, nil
@@ -63,6 +81,9 @@ func Ingress(c *gin.Context, format types.RelayFormat) ([]relaycommon.RequestPlu
 // again. It returns the audit steps and the public record for
 // RelayInfo.SetRequestPluginIngress.
 func SubmitIngress(c *gin.Context, format types.RelayFormat, model string) (bool, []relaycommon.RequestPluginStep, []relaycommon.RequestPluginRecord, *types.NewAPIError) {
+	if pluginsBypassed(c) {
+		return false, nil, nil, nil
+	}
 	plan := NewPlan()
 	if plan == nil {
 		return false, nil, nil, nil
@@ -72,6 +93,7 @@ func SubmitIngress(c *gin.Context, format types.RelayFormat, model string) (bool
 }
 
 func (p *Plan) ingress(c *gin.Context, format types.RelayFormat, model string) (bool, []relaycommon.RequestPluginStep, []relaycommon.RequestPluginRecord, *types.NewAPIError) {
+	p.ginContext = c
 	c.Set(planContextKey, p)
 	group := requestGroup(c)
 	p.capture(c, group, model, 0, nil)
@@ -595,6 +617,11 @@ type DryRunInput struct {
 	// Reply, when set, is an answer text the reply checks run on, as on a
 	// non-stream answer in Format.
 	Reply *string
+	// State is the request-state@1 input, by instance id.
+	State map[string]json.RawMessage
+	// Retry is the ctx.retry input of a request-retry@1 plugin; nil keeps the
+	// default budget and no retries.
+	Retry *jsplugin.TransformRetry
 	// Instance, when set, is the only instance that runs, on every request,
 	// instead of the saved ones: an editor tries its settings before saving.
 	Instance *request_plugin_setting.Instance
@@ -605,6 +632,10 @@ type DryRunInput struct {
 type DryRunReply struct {
 	Text    string     `json:"text"`
 	Stopped *Rejection `json:"stopped"`
+	// Retry and Resample echo an extension action the reply hook returned;
+	// a dry run checks its shape and never executes it.
+	Retry    *jsplugin.ReplyRetry    `json:"retry,omitempty"`
+	Resample *jsplugin.ReplyResample `json:"resample,omitempty"`
 }
 
 type DryRunHeaders struct {
@@ -628,6 +659,8 @@ type DryRunResult struct {
 	// Reply is a DryRunReply when the input has a reply, null when the
 	// request stopped before it.
 	Reply json.RawMessage `json:"reply,omitempty"`
+	// State is the request-state@1 map after the dry run, by instance id.
+	State map[string]json.RawMessage `json:"state,omitempty"`
 }
 
 // DryRun runs the four stages on input without sending or charging
@@ -650,6 +683,19 @@ func DryRun(ctx context.Context, input DryRunInput) DryRunResult {
 	}
 	if plan == nil {
 		return result
+	}
+	plan.dryRun = true
+	ex := plan.ex()
+	for id, state := range input.State {
+		if len(state) > 0 && string(state) != "null" {
+			ex.states[id] = slices.Clone(state)
+		}
+	}
+	if input.Retry != nil {
+		ex.retryIndex = input.Retry.Index
+		ex.retryMax = input.Retry.Index + input.Retry.Remaining
+		ex.codes = slices.Clone(input.Retry.Codes)
+		ex.started = time.Now().Add(-time.Duration(input.Retry.ElapsedMs) * time.Millisecond)
 	}
 	call := Call{Format: input.Format, Path: input.Path, Model: input.Model, UpstreamModel: input.Model, Group: input.Group, User: input.User, Body: input.Body}
 	stages := append([]struct {
@@ -691,6 +737,12 @@ func DryRun(ctx context.Context, input DryRunInput) DryRunResult {
 		}
 	}
 	result.Record = relaycommon.CapRequestPluginRecord(result.Record)
+	if len(ex.states) > 0 {
+		result.State = map[string]json.RawMessage{}
+		for id, state := range ex.states {
+			result.State[id] = slices.Clone(state)
+		}
+	}
 	for _, effect := range call.Headers {
 		for _, name := range effect.Remove {
 			name = http.CanonicalHeaderKey(strings.TrimSpace(name))
@@ -722,9 +774,24 @@ func dryRunReply(ctx context.Context, plan *Plan, call Call, text string, result
 	}
 	check := newReplyCheck(ctx, plan, instances)
 	check.call = call
+	check.c = plan.ginContext
 	check.whole(format, answer)
 	result.Steps = append(result.Steps, check.steps()...)
 	result.Record = append(result.Record, check.record()...)
+	if check.retry != nil {
+		reply.Retry = check.retry.Retry
+		if output := check.outputs[0]; output != nil {
+			reply.Text = output.released.String()
+		}
+		return reply
+	}
+	if check.resample != nil {
+		reply.Resample = check.resample.Resample
+		if output := check.outputs[0]; output != nil {
+			reply.Text = output.released.String()
+		}
+		return reply
+	}
 	switch stop := check.stop; {
 	case stop == nil:
 		if output := check.outputs[0]; output != nil {

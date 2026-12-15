@@ -75,8 +75,16 @@ func replyEndpoint(format types.RelayFormat, mode int, path string) bool {
 // does nothing.
 func Reply(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInfo) func() {
 	plan := planOf(c)
-	if plan == nil || info == nil {
+	if plan == nil || info == nil || pluginsBypassed(c) {
 		return func() {}
+	}
+	plan.ginContext = c
+	if plan.ext != nil && plan.ext.sampling != nil {
+		writer := newSampleWriter(c, plan)
+		writer.format = string(format)
+		writer.info = info
+		c.Writer = writer
+		return writer.finish
 	}
 	setting, _ := common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
 	group := requestGroup(c)
@@ -195,6 +203,8 @@ type replyStop struct {
 // instance reads what the previous one released.
 type replyCheck struct {
 	ctx     context.Context
+	plan    *Plan
+	c       *gin.Context
 	call    Call
 	stream  bool
 	targets []*replyTarget
@@ -203,10 +213,24 @@ type replyCheck struct {
 	// parts numbers the Responses output parts by output and content index.
 	parts map[[2]int]int
 	stop  *replyStop
+	// released is set once any byte of the current answer reached the
+	// client; a retry after that is denied.
+	released bool
+	// retry and resample are the accepted extension action of the answer.
+	retry    *jsplugin.ReplyResult
+	resample *jsplugin.ReplyResult
+	// actionTarget is the instance that asked for the accepted action.
+	actionTarget *replyTarget
+	// finishReason and usage are the answer metadata of the current call.
+	finishReason string
+	usage        *jsplugin.TransformUsage
+	// streaming metadata of the answer, parsed as events arrive.
+	streamFinishReason string
+	streamUsage        *jsplugin.TransformUsage
 }
 
 func newReplyCheck(ctx context.Context, plan *Plan, instances []*request_plugin_setting.Instance) *replyCheck {
-	check := &replyCheck{ctx: ctx, outputs: map[int]*replyOutput{}, parts: map[[2]int]int{}}
+	check := &replyCheck{ctx: ctx, plan: plan, outputs: map[int]*replyOutput{}, parts: map[[2]int]int{}}
 	for _, instance := range instances {
 		check.targets = append(check.targets, &replyTarget{instance: instance, plugin: plan.plugins[instance.Plugin]})
 	}
@@ -299,6 +323,47 @@ func (r *replyCheck) run(batch []*replyOutput) bool {
 			r.stop = stop
 			return false
 		}
+		if result.Action == "retry" || result.Action == "resample" {
+			accepted, failure := r.handleReplyAction(target, result)
+			if failure != "" {
+				target.errClass, target.detail = jsplugin.TransformErrorResult, jsplugin.TransformErrorResult+": "+failure
+				if target.plugin.Meta.Optional {
+					target.skipped = true
+					for k, i := range members {
+						inputs[i], batch[i].held[position] = outputs[k].Text, ""
+					}
+					continue
+				}
+				target.rejected = string(types.ErrorCodeRequestPluginFailed)
+				if result.Action == "retry" {
+					target.action = "retry"
+				} else {
+					target.action = "resample"
+				}
+				stop := &replyStop{instance: target.instance.ID, code: string(types.ErrorCodeRequestPluginFailed), failed: true, class: target.errClass, detail: target.detail, text: map[int]string{}}
+				for k, output := range outputs {
+					stop.text[output.Index] = outputs[k].Text
+				}
+				r.stop = stop
+				return false
+			}
+			if accepted {
+				if result.Action == "retry" {
+					target.action = "retry"
+					copied := result
+					r.retry = &copied
+				} else {
+					target.action = "resample"
+					copied := result
+					r.resample = &copied
+				}
+				r.actionTarget = target
+				return false
+			}
+			// Denied by the host: the answer goes on as a continue, with no
+			// mask or hold of the retry result.
+			result.Action, result.Masks, result.Hold = "continue", nil, 0
+		}
 		for k, i := range members {
 			release := result
 			if batch[i].readonly {
@@ -389,7 +454,18 @@ func (r *replyCheck) callTarget(target *replyTarget, outputs []jsplugin.ReplyOut
 		Instance:      jsplugin.TransformInstance{ID: target.instance.ID, Name: target.instance.Name},
 		Config:        target.instance.Config,
 	}
+	if r.plan != nil {
+		tctx.State = r.plan.stateOf(target.instance.ID)
+		tctx.Retry = r.plan.retryContext()
+	}
+	if slices.ContainsFunc(outputs, func(output jsplugin.ReplyOutput) bool { return output.Final }) {
+		tctx.ReplyFinishReason = r.finishReason
+		tctx.ReplyUsage = r.usage
+	}
 	ctx := jsplugin.WithFetcher(r.ctx, service.RequestPluginFetcher(target.plugin, target.instance.Config))
+	if r.plan != nil {
+		ctx = withExtensionCall(ctx, r.plan, target.instance, target.plugin)
+	}
 	started := time.Now()
 	result, err := target.plugin.CallReply(ctx, tctx, r.stream, outputs)
 	target.duration += time.Since(started)
@@ -407,6 +483,9 @@ func (r *replyCheck) callTarget(target *replyTarget, outputs []jsplugin.ReplyOut
 			target.rejected = string(types.ErrorCodeRequestPluginFailed)
 		}
 		return result, err
+	}
+	if r.plan != nil {
+		r.plan.applyState(target.instance.ID, result.State)
 	}
 	for _, finding := range result.Findings {
 		target.addFinding(finding)
@@ -592,6 +671,67 @@ type replyField struct {
 	upTo int
 }
 
+// readAnswerMeta reads the finish reason and usage of a whole answer or a
+// stream event into the check, so a final reply call can read them under
+// reply-usage@1.
+func readAnswerMeta(format types.RelayFormat, answer gjson.Result, check *replyCheck) {
+	if check == nil {
+		return
+	}
+	setUsage := func(input, output, total int) {
+		check.usage = &jsplugin.TransformUsage{InputTokens: input, OutputTokens: output, TotalTokens: total}
+	}
+	switch format {
+	case types.RelayFormatOpenAI:
+		for _, choice := range answer.Get("choices").Array() {
+			if value := choice.Get("finish_reason"); value.Type == gjson.String && value.Str != "" {
+				check.finishReason = value.Str
+			}
+		}
+		if usage := answer.Get("usage"); usage.Exists() {
+			setUsage(int(usage.Get("prompt_tokens").Int()), int(usage.Get("completion_tokens").Int()), int(usage.Get("total_tokens").Int()))
+		}
+	case types.RelayFormatOpenAIResponses:
+		if status := answer.Get("status"); status.Type == gjson.String && status.Str != "" {
+			check.finishReason = status.Str
+		}
+		resp := answer.Get("response")
+		if !resp.Exists() {
+			resp = answer
+		}
+		if status := resp.Get("status"); status.Type == gjson.String && status.Str != "" {
+			check.finishReason = status.Str
+		}
+		if usage := resp.Get("usage"); usage.Exists() {
+			setUsage(int(usage.Get("input_tokens").Int()), int(usage.Get("output_tokens").Int()), int(usage.Get("total_tokens").Int()))
+		}
+	case types.RelayFormatClaude:
+		for _, path := range []string{"stop_reason", "delta.stop_reason"} {
+			if value := answer.Get(path); value.Type == gjson.String && value.Str != "" {
+				check.finishReason = value.Str
+			}
+		}
+		for _, path := range []string{"usage", "message.usage"} {
+			if usage := answer.Get(path); usage.Exists() {
+				input, output := int(usage.Get("input_tokens").Int()), int(usage.Get("output_tokens").Int())
+				setUsage(input, output, input+output)
+			}
+		}
+	case types.RelayFormatGemini:
+		for _, candidate := range answer.Get("candidates").Array() {
+			if value := candidate.Get("finishReason"); value.Type == gjson.String && value.Str != "" {
+				check.finishReason = value.Str
+			}
+		}
+		if usage := answer.Get("usageMetadata"); usage.Exists() {
+			setUsage(int(usage.Get("promptTokenCount").Int()), int(usage.Get("candidatesTokenCount").Int()), int(usage.Get("totalTokenCount").Int()))
+		}
+	}
+	if check.usage != nil && check.usage.TotalTokens == 0 {
+		check.usage.TotalTokens = check.usage.InputTokens + check.usage.OutputTokens
+	}
+}
+
 // answerFields reads the answer texts of a non-stream body in format. It
 // returns false when the host cannot read the answer.
 func (r *replyCheck) answerFields(format types.RelayFormat, body []byte) ([]replyField, bool) {
@@ -683,6 +823,7 @@ func (r *replyCheck) whole(format types.RelayFormat, body []byte) []byte {
 		r.markUnchecked()
 		return body
 	}
+	readAnswerMeta(format, gjson.ParseBytes(body), r)
 	if len(fields) == 0 {
 		return body
 	}
@@ -782,6 +923,9 @@ type replyWriter struct {
 	buffer  []byte
 	queue   []*replyEvent
 	stopped bool
+	// detach restores the writer after a retry or resample stopped the
+	// attempt without ending the request.
+	detach bool
 	// socket is set on a WebSocket, where each event is one message: it
 	// sends one to the client. info is then nil when the session keeps the
 	// steps and the record itself.
@@ -940,6 +1084,10 @@ func (w *replyWriter) finishWhole() {
 	w.status = 0
 	answer := w.check.whole(w.format, body)
 	w.sync()
+	if w.check.retry != nil || w.check.resample != nil {
+		w.stopped, w.detach = true, true
+		return
+	}
 	if w.check.stop != nil {
 		w.stopped = true
 		apiErr := w.stopError()
@@ -1046,6 +1194,7 @@ func (w *replyWriter) event(block []byte) {
 			return
 		}
 		event.data = []byte(payload)
+		readAnswerMeta(w.format, parsed, w.check)
 		event.fields, event.full, ends, endAll = w.eventFields(parsed)
 	}
 	w.take(event, ends, endAll)
@@ -1057,7 +1206,9 @@ func (w *replyWriter) message(payload []byte) {
 	event := &replyEvent{raw: payload, lines: []string{""}, data: payload}
 	var ends []*replyOutput
 	var endAll bool
-	event.fields, event.full, ends, endAll = w.eventFields(gjson.ParseBytes(payload))
+	parsed := gjson.ParseBytes(payload)
+	readAnswerMeta(w.format, parsed, w.check)
+	event.fields, event.full, ends, endAll = w.eventFields(parsed)
 	w.take(event, ends, endAll)
 }
 
@@ -1099,7 +1250,11 @@ func (w *replyWriter) take(event *replyEvent, ends []*replyOutput, endAll bool) 
 		}
 	}
 	if len(batch) > 0 && !w.check.run(batch) {
-		w.stopStream()
+		if w.check.retry != nil {
+			w.stopRetry()
+		} else {
+			w.stopStream()
+		}
 		return
 	}
 	if !passed && w.check.passed() {
@@ -1137,6 +1292,9 @@ func (w *replyWriter) passThrough() {
 // out writes to the client: one message on a WebSocket, stream bytes
 // otherwise.
 func (w *replyWriter) out(data []byte) {
+	if w.check != nil {
+		w.check.released = true
+	}
 	if w.socket != nil {
 		w.socket(data)
 		return
@@ -1500,6 +1658,9 @@ func (w *replyWriter) sync() {
 	}
 	w.info.RequestPluginRecord = append(w.info.RequestPluginRecord[:min(w.recordAt, len(w.info.RequestPluginRecord))], w.check.record()...)
 	w.info.RequestPluginSteps = append(w.info.RequestPluginSteps[:min(w.stepAt, len(w.info.RequestPluginSteps))], auditSteps(Outcome{Steps: w.check.steps()})...)
+	if w.check.plan != nil {
+		w.check.plan.syncRuntime(w.info)
+	}
 }
 
 // endStream ends the outputs of a stream: the instances read the rest of the
@@ -1514,7 +1675,11 @@ func (w *replyWriter) endStream() {
 		}
 	}
 	if len(batch) > 0 && !w.check.run(batch) {
-		w.stopStream()
+		if w.check.retry != nil {
+			w.stopRetry()
+		} else {
+			w.stopStream()
+		}
 		return
 	}
 	w.drain(true)
@@ -1523,6 +1688,17 @@ func (w *replyWriter) endStream() {
 		w.buffer = nil
 	}
 	w.sync()
+}
+
+// stopRetry ends an attempt whose reply hook asked for a retry before any
+// byte reached the client: nothing is written, the upstream request is
+// canceled and the writer detaches at finish.
+func (w *replyWriter) stopRetry() {
+	w.stopped, w.detach, w.queue, w.buffer = true, true, nil, nil
+	w.sync()
+	if w.socket == nil {
+		w.cancel()
+	}
 }
 
 // finish ends the checks of the attempt: an answer still waiting is checked
@@ -1543,10 +1719,17 @@ func (w *replyWriter) finish() {
 			w.status = 0
 		}
 	}
-	stopped := w.stopped
+	stopped, detach := w.stopped, w.detach
 	w.mode = replyPassing
 	w.mu.Unlock()
 	if stopped {
+		if detach {
+			if w.c.Writer == gin.ResponseWriter(w) {
+				w.c.Writer = w.ResponseWriter
+			}
+			w.c.Request = w.c.Request.WithContext(w.parent)
+			w.cancel()
+		}
 		return
 	}
 	// A writer the handler put on top, such as the event stream's, stays;

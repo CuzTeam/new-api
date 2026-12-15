@@ -9,6 +9,10 @@ const (
 
 	ContextKeyOriginalModel    ContextKey = "original_model"
 	ContextKeyRequestStartTime ContextKey = "request_start_time"
+	// ContextKeyRequestPluginBillingSuppressed marks an attempt whose usage a
+	// request plugin retry discards while REQUEST_PLUGIN_BILL_RETRIES is off,
+	// so its settlement is skipped.
+	ContextKeyRequestPluginBillingSuppressed ContextKey = "request_plugin_billing_suppressed"
 
 	/* token related keys */
 	ContextKeyTokenUnlimited         ContextKey = "token_unlimited_quota"

@@ -216,6 +216,10 @@ type reportJob struct {
 	// taskData and taskURL are the result of a task, which run reads.
 	taskData []byte
 	taskURL  string
+	// states and retry are the request-state@1 and request-retry@1 context
+	// snapshots of the finished request.
+	states map[string]json.RawMessage
+	retry  *jsplugin.TransformRetry
 }
 
 // Report hands a finished relay request to the report hooks of its plan:
@@ -280,7 +284,9 @@ func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInf
 	}
 	job := &reportJob{
 		targets:  targets,
-		tctx:     jsplugin.TransformContext{Format: call.Format, Path: call.Path, Model: call.Model, UpstreamModel: call.UpstreamModel, Group: call.Group, Channel: call.Channel, Attempt: call.Attempt, User: call.User, Token: call.Token},
+		tctx:     jsplugin.TransformContext{Format: call.Format, Path: call.Path, Model: call.Model, UpstreamModel: call.UpstreamModel, Group: call.Group, Channel: call.Channel, Attempt: call.Attempt, User: call.User, Token: call.Token, Retry: plan.retryContext()},
+		states:   map[string]json.RawMessage{},
+		retry:    plan.retryContext(),
 		response: kept,
 		size:     size,
 		record: reportRecord{
@@ -313,6 +319,11 @@ func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInf
 		}
 		job.record.Usage = usage
 		job.record.Cost.Quota = params.Quota
+	}
+	if plan.ext != nil {
+		for id, state := range plan.ext.states {
+			job.states[id] = slices.Clone(state)
+		}
 	}
 	job.record.Cost.USD = float64(job.record.Cost.Quota) / common.QuotaPerUnit
 	if apiErr != nil {
@@ -372,6 +383,8 @@ func (job *reportJob) run() {
 		tctx := job.tctx
 		tctx.Instance = jsplugin.TransformInstance{ID: target.instance.ID, Name: target.instance.Name}
 		tctx.Config = target.instance.Config
+		tctx.State = job.states[target.instance.ID]
+		tctx.Retry = job.retry
 		ctx := jsplugin.WithFetcher(context.Background(), service.RequestPluginFetcher(target.plugin, target.instance.Config))
 		if err := target.plugin.CallReport(ctx, tctx, encoded); err != nil {
 			class := jsplugin.TransformErrorFailed

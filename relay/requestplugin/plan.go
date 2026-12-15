@@ -22,6 +22,8 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
+
+	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
 
@@ -97,6 +99,29 @@ type Plan struct {
 	// for a plugin scope instance to run: the confirmed one and the one its
 	// plugin declares now.
 	scopes map[string][]*request_plugin_setting.Scope
+	// started is when the request's plan was taken.
+	started time.Time
+	// ext holds the request-local state and budgets of the request
+	// processing extensions; nil until one is used.
+	ext *requestExtensions
+	// ginContext is the request the plan runs on, for the extensions that
+	// reach the host (utils.relay.complete, retry patches).
+	ginContext *gin.Context
+	// dryRun marks a plan that runs in an administrator's dry run: extension
+	// actions are echoed, never applied.
+	dryRun bool
+}
+
+// ex returns the request's extension state, creating it on first use.
+func (p *Plan) ex() *requestExtensions {
+	if p.ext == nil {
+		started := p.started
+		if started.IsZero() {
+			started = time.Now()
+		}
+		p.ext = newRequestExtensions(started)
+	}
+	return p.ext
 }
 
 // NewPlan takes the plan of a new request: nil when no enabled instance has
@@ -178,7 +203,7 @@ func newPlanOf(instances []request_plugin_setting.Instance) *Plan {
 			}
 		}
 		if plan == nil {
-			plan = &Plan{plugins: plugins, ingressRan: map[string]bool{}, unavailable: map[string]string{}, scopes: map[string][]*request_plugin_setting.Scope{}}
+			plan = &Plan{plugins: plugins, ingressRan: map[string]bool{}, unavailable: map[string]string{}, scopes: map[string][]*request_plugin_setting.Scope{}, started: time.Now()}
 		}
 		plan.instances = append(plan.instances, instance)
 		if scopes != nil {
@@ -463,6 +488,7 @@ func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plu
 		hookCtx = jsplugin.WithFetcher(ctx, service.RequestPluginFetcher(plugin, instance.Config))
 	}
 	attachments := newCallMedia(&p.media, view, media, call.form)
+	hookCtx = withExtensionCall(hookCtx, p, instance, plugin)
 	result, err := plugin.CallTransform(hookCtx, jsplugin.TransformContext{
 		Stage:         call.Stage,
 		Format:        call.Format,
@@ -478,6 +504,8 @@ func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plu
 		// Saving the instance validated its config and applied the defaults.
 		Config: instance.Config,
 		Media:  attachments,
+		State:  p.stateOf(instance.ID),
+		Retry:  p.retryContext(),
 	}, request)
 	if err != nil {
 		class := jsplugin.TransformErrorFailed
@@ -487,6 +515,7 @@ func (p *Plan) runInstance(ctx context.Context, call Call, instance *request_plu
 		}
 		return change{}, class, err
 	}
+	p.applyState(instance.ID, result.State)
 
 	next := change{body: body, findings: result.Findings}
 	for _, finding := range result.Findings {
