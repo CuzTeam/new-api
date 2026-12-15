@@ -1,12 +1,13 @@
 export type JSONValue = null | boolean | number | string | readonly JSONValue[] | {readonly [key: string]: JSONValue};
-/** json-clone@1, submit-sse-delta@1 and duration-auto@1 are accepted for earlier hosts; new plugins need none of them. */
-export type HostCapability = "json-clone@1" | "submit-sse-delta@1" | "json-order@1" | "duration-auto@1";
+/** json-clone@1, submit-sse-delta@1 and duration-auto@1 are accepted for earlier hosts; new plugins need none of them. request-retry@1, request-state@1, relay-complete@1, resample-choose@1 and reply-usage@1 extend the request processing part. */
+export type HostCapability = "json-clone@1" | "submit-sse-delta@1" | "json-order@1" | "duration-auto@1" | "request-retry@1" | "request-state@1" | "relay-complete@1" | "resample-choose@1" | "reply-usage@1";
 /** Kinds of upstream a driver can address: the vendor API itself, or another New API gateway with the same plugin installed. */
 export type UpstreamKind = "vendor" | "new_api";
 /** Host-injected on every driver hook context. With "new_api" the driver uses its own native-route prefix and the host already set Bearer credentials. */
 export interface UpstreamContext {kind: UpstreamKind}
 export type MutableJSON<T> = T extends readonly (infer Item)[] ? MutableJSON<Item>[] : T extends object ? {-readonly [Key in keyof T]: MutableJSON<T[Key]>} : T;
 export interface HostUtils {
+  /** Reports whether the host supports a capability token; it does not grant the plugin a capability. */
   hasCapability(name: string): boolean;
   /** Returns a JSON value with independent, mutable JS objects and arrays. Limits are 4 MiB of encoded JSON, 32 levels below the root and 32,768 nodes. */
   json: {clone<T extends JSONValue>(value: T): MutableJSON<T>};
@@ -30,6 +31,8 @@ export interface HostUtils {
    * Response bodies may use up to 4 MiB each and 8 MiB in total, including bytes read from failed responses.
    * In a stage hook, the host streams each "[media:N]" ref used as a JSON string value in the body as that file's data URL, up to 8 refs and 32 MiB of file data per body. */
   fetch(request: FetchRequest): FetchResponse;
+  /** relay-complete@1 only: makes one internal model call for the current request, synchronously; the wait does not hold the JavaScript execution slot. Available in ingress, reply and choose; throws in other hooks, without a meta.requiredCapabilities declaration of relay-complete@1, when the host disables it, on a host without a relay call, and in a dry run. The call runs no request processing plugins, is charged to the current token and user under their quota and group model access, and is budgeted per client request: at most 4 calls, 8192 tokens in all, 30 s in all and 15 s per call. Its error message names only a host-side reason. */
+  relay: {complete(request: RelayCompleteRequest): RelayCompleteResponse};
   /** new-api only: outbound hooks only, runs the new-api channel parameter override language on body, with conditions reading ctx. A return_error operation comes back as reject. On a host without it, it is missing or throws "utils.paramOverride is not available on this host". */
   paramOverride?(body: Readonly<Record<string, JSONValue>>, override: Readonly<Record<string, JSONValue>>): {body: Record<string, JSONValue>; headers?: {set?: Record<string, string>; remove?: string[]}} | {reject: {code: string; message: string}};
   /** Stage hooks only: the request's files in body order, then the file parts of a form body. The host never downloads a file the request only names. */
@@ -41,6 +44,12 @@ export interface HostUtils {
   /** Stage hooks, reply and report: the distinct keywords of the instance config property field (format "keywords") that text contains, as the list spells them, in the order they end in text, at most 32. Letter case is ignored unless caseSensitive is true. */
   keywords(field: string, text: string, options?: {caseSensitive?: boolean}): string[];
 }
+/** relay-complete@1 only: one internal model call. model is in the instance models and plugin scope and accessible to the current token and group. purpose is for logs and statistics only. max_tokens defaults to 512 and is at most 4096; temperature is 0 to 2; timeout_ms defaults to 15000 and is at most 15000. messages has 1 to 512 entries; each content is at most 1,048,576 characters, 8,388,608 in all. */
+export interface RelayCompleteRequest {model: string; messages: readonly {role: "system" | "user" | "assistant"; content: string}[]; max_tokens?: number; temperature?: number; purpose?: "rewrite" | "judge" | "other"; timeout_ms?: number}
+/** The input and output token counts of a relay-complete@1 call. */
+export interface RelayCompleteUsage {inputTokens: number; outputTokens: number}
+/** The answer of utils.relay.complete. finishReason is absent when the host has none. */
+export interface RelayCompleteResponse {text: string; model: string; finishReason?: string; usage: RelayCompleteUsage}
 /** A file of the request. ref ("[media:N]") names inline media and form files, size is then its decoded size in bytes; a file the request names by file id, file URL or remote URL has none, and url holds its URL when the body gives one. path is its JSON Pointer in req.body, or the field name of a form file. rewritable marks a text file of the JSON body that media.text can rewrite. mime is "" when the request does not say. */
 export interface Attachment {ref?: string; kind: AttachmentKind; mime: string; size?: number; filename?: string; url?: string; path: string; rewritable?: true}
 export type AttachmentKind = "image" | "document" | "audio" | "video" | "other";
@@ -199,9 +208,14 @@ export declare function refresh(ctx: CredentialHookContext): CredentialResult | 
 export declare function revoke(ctx: CredentialHookContext): unknown;
 /** Runs on every upstream request of the channel, after the header overrides. bodySha256 is the hex SHA-256 of the body. */
 export declare function signRequest(ctx: CredentialHookContext, request: {method: string; url: string; headers: Readonly<Record<string, string>>; bodySha256: string}): {headers?: Record<string, string>; query?: Record<string, string>};
+/** One RFC 6902 JSON patch operation, as in a json.patch effect. A retry patch has at most 512 operations and follows the same rules as an outbound json.patch. */
+export type JsonPatchOp =
+  | {op: "add" | "replace" | "test"; path: string; value: JSONValue}
+  | {op: "remove"; path: string}
+  | {op: "move" | "copy"; path: string; from: string};
 /** json.patch is an RFC 6902 patch. Effects cannot change billing members or protected headers, and the host applies all of them or none. */
 export type RequestEffect =
-  | {type: "json.patch"; ops: readonly ({op: "add" | "replace" | "test"; path: string; value: JSONValue} | {op: "remove"; path: string} | {op: "move" | "copy"; path: string; from: string})[]}
+  | {type: "json.patch"; ops: readonly JsonPatchOp[]}
   | {type: "header.patch"; set?: Readonly<Record<string, string>>; remove?: readonly string[]};
 /** ctx of the relay hooks. path is the client path of the request; config is the channel config with its defaults; token is the exchangeKey token of a static key line, absent without one. */
 export interface RelayHookContext {baseUrl: string; path: string; config: Readonly<Record<string, JSONValue>>; token?: JSONValue}
@@ -271,12 +285,18 @@ export interface ScheduledResult {
 export declare function scheduled(ctx: ScheduledContext): ScheduledResult;
 export type TransformStage = "ingress" | "request" | "outbound" | "egress";
 /** ctx of the stage hooks, of reply and of report. config is the instance config with the schema defaults applied. format is "task" on task submissions ("openai_responses" or "openai_image" at ingress when a task plugin serves those APIs) and "mj_proxy" on Midjourney submissions. In a Realtime session, format is "openai_responses" at ingress and "openai_realtime" in reply and report, path is "/v1/realtime", and channel is set from ingress on. upstreamModel and channel are set from request on, and in the late ingress of an instance the channel binds or of a group settled at channel selection, which runs on each attempt before outbound, on the upstream body (on a task submission, on the client body before the attempt is priced). In reply, format is the client's format. In report they are those of the last attempt, absent when the request reached no channel. user and token are those of the report record; token is absent without one. In a dry run, user is the administrator and there is no token. */
-export interface TransformContext {stage: TransformStage | "reply" | "report"; /** The protocol name of req.body. A hook returns continue for a name it does not handle. */ format: RelayFormat | (string & {}); path: string; model: string; upstreamModel?: string; /** new-api only. */ group?: string; /** new-api only. */ channel?: {id: number; type: number}; attempt: number; /** new-api only. */ user?: {id: number; username: string}; /** new-api only. */ token?: {id: number; name: string}; /** Host-specific: the client application the host recognized; new-api never sets it. */ client?: string; /** Host-specific: the client session; new-api never sets it. */ session?: {id: string; turn: number}; instance: {id: string; name: string}; /** A property of format "keywords" reads as a KeywordsSummary. */ config: Readonly<Record<string, JSONValue>>}
+export interface TransformContext {stage: TransformStage | "reply" | "report"; /** The protocol name of req.body. A hook returns continue for a name it does not handle. */ format: RelayFormat | (string & {}); path: string; model: string; upstreamModel?: string; /** new-api only. */ group?: string; /** new-api only. */ channel?: {id: number; type: number}; attempt: number; /** new-api only. */ user?: {id: number; username: string}; /** new-api only. */ token?: {id: number; name: string}; /** Host-specific: the client application the host recognized; new-api never sets it. */ client?: string; /** Host-specific: the client session; new-api never sets it. */ session?: {id: string; turn: number}; instance: {id: string; name: string}; /** A property of format "keywords" reads as a KeywordsSummary. */ config: Readonly<Record<string, JSONValue>>; /** request-state@1 only: this instance's request-local state, read-only; absent without the capability. Later hooks of the same request, later attempts and choose included, see what the previous hook left; it is not persisted. */
+  state?: Readonly<Record<string, JSONValue>>; /** request-retry@1 only: the request's retry budget and history; absent without the capability. codes is shared by the whole client request, across instances. */
+  retry?: TransformRetry}
+/** request-retry@1 only: ctx.retry. index counts completed retries (0 on the first attempt), remaining is the budget left, elapsedMs is since the request started, and codes holds the codes of the request's retries. */
+export interface TransformRetry {index: number; remaining: number; elapsedMs: number; codes: readonly string[]}
 /** An inline image of req.body, which holds "[media:<index>]" in its place. path is its JSON Pointer; bytes is its decoded size; width and height are given at outbound only. */
 export interface TransformMedia {index: number; path: string; mimeType: string; bytes: number; width?: number; height?: number}
 /** headers: outbound and egress, the headers earlier instances of the attempt set with header.patch. summary: request only; reasoningEffort is "" when the client and the model modifiers set none. form: ingress, set when body is the text fields of a multipart form body, each a string or, for a repeated field, an array of strings; its only effects are json.patch replace operations that set a field to a string, and media.text, which leaves a form file as it is. */
 export interface TransformRequest {body: JSONValue; headers?: Readonly<Record<string, string>>; media?: readonly TransformMedia[]; summary?: {messageCount: number; toolCount: number; lastUserTextLength: number; totalTextLength: number; hasImages: boolean; reasoningEffort: string}; form?: true}
 export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+/** request-retry@1 and resample-choose@1: the set member of a retry or resample result. temperature is 0 to 2, top_p 0 to 1, max_tokens 1 to 1,000,000 (written as the protocol's max_tokens or max_completion_tokens), and reasoning_effort an effort. The host applies a retry's patch, then set, then the channel's parameter override. */
+export interface RetryOverrides {temperature?: number; top_p?: number; max_tokens?: number; reasoning_effort?: ReasoningEffort}
 /** ingress: json.patch, keeping model and stream, and media.text. request: reasoning.set. outbound: json.patch (keeping the billing members), header.patch, media.reencode and media.text. egress: none. */
 export type TransformEffect =
   | RequestEffect
@@ -288,10 +308,10 @@ export type TransformEffect =
   | {type: "media.reencode"; media: number; format: "webp"; maxSide?: number};
 /** What matched, by rule and count, never the matched text. rule, category and path are at most 256 characters. */
 export interface TransformFinding {rule: string; category?: string; path?: string; count: number}
-/** At most 64 findings. code matches ^[a-z0-9_.-]{1,64}$; message and ruleId are at most 256 characters. notice is shown to the user in the log as it is: at most 8 locales of at most 200 characters. */
+/** At most 64 findings. code matches ^[a-z0-9_.-]{1,64}$; message and ruleId are at most 256 characters. notice is shown to the user in the log as it is: at most 8 locales of at most 200 characters. With request-state@1, any result also carries state?: JSONValue: omitted keeps this instance's state, null clears it, and any other JSON value replaces it whole (at most 16 KiB serialized, depth 32, 32,768 nodes). */
 export type TransformResult =
-  | {action: "continue"; effects?: readonly TransformEffect[]; findings?: readonly TransformFinding[]; notice?: LocalizedText}
-  | {action: "reject"; code: string; message?: string; ruleId?: string; findings?: readonly TransformFinding[]; notice?: LocalizedText};
+  | {action: "continue"; effects?: readonly TransformEffect[]; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue}
+  | {action: "reject"; code: string; message?: string; ruleId?: string; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue};
 /** Optional. Runs when an instance is saved, after the schema check, on the config with its defaults ({} without a configSchema), a property of format "keywords" read as a KeywordsSummary. A throw refuses the config with its message, cut to 256 characters; the return value is ignored. utils.fetch and utils.paramOverride throw here. */
 export declare function validateConfig(config: Readonly<Record<string, JSONValue>>): void;
 /** May call utils.fetch, as egress may. */
@@ -303,14 +323,30 @@ export declare function outbound(ctx: TransformContext, req: TransformRequest): 
 export declare function egress(ctx: TransformContext, req: TransformRequest): TransformResult;
 /** One answer of a reply check: a Chat Completions choice, a Responses output_text part, a Claude text block or a Gemini candidate. text is what the instance has not released: the text it held back, then the new text. offset counts the UTF-16 code units of the output it released before. final is set on the last call of the output. */
 export interface ReplyOutput {index: number; text: string; offset: number; final: boolean}
-/** A mask is a span of the text of an output of the call, in UTF-16 code units, 0 <= start < end <= text.length; at most 1024. Overlapping masks merge, and each span becomes "***"; category counts as a finding. hold (0 to 8192, default 0) keeps the last hold code units of each output for the next call; a mask across that point is released whole, and a final output is released whole. stop ends the answer: HTTP 400 response_rejected, or an error event in a stream. */
+/** reply-usage@1 only: the token counts of an answer, given on the call that ends an output and absent before it. */
+export interface TransformUsage {inputTokens: number; outputTokens: number; totalTokens: number}
+/** request-retry@1 only: the retry result of reply. code matches ^[a-z0-9_.-]{1,64}$; message is at most 256 characters and only goes to the log. patch has at most 512 json.patch operations and follows an outbound json.patch's rules (no stream, model or billing change; no "[media:N]"); the host applies it to the next attempt's body after ingress and the earlier retries' patches. model, when given, must be in the instance models (when configured) and plugin scope. channel is "same" by default; "next" takes the next unattempted channel in the request's candidate order (the token's group, or the auto group order when the token uses auto), falling back to same. The result is ignored as continue once bytes were released or the retry budget is used up. */
+export type ReplyResultRetry = {action: "retry"; code: string; message?: string; patch?: readonly JsonPatchOp[]; set?: RetryOverrides; model?: string; channel?: "same" | "next"; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue};
+/** resample-choose@1 only: the resample result of reply. Non-stream answers only (a stream gets an invalid result). samples is 2 to 4 and at most REQUEST_PLUGIN_RESAMPLE_MAX (4 by default); each sample is one attempt with set applied and counts as one retry. The host buffers every sample and calls choose. */
+export type ReplyResultResample = {action: "resample"; samples: number; set?: RetryOverrides; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue};
+/** A mask is a span of the text of an output of the call, in UTF-16 code units, 0 <= start < end <= text.length; at most 1024. Overlapping masks merge, and each span becomes "***"; category counts as a finding. hold (0 to 8192, default 0) keeps the last hold code units of each output for the next call; a mask across that point is released whole, and a final output is released whole. stop ends the answer: HTTP 400 response_rejected, or an error event in a stream. With request-state@1, any result also carries state?: JSONValue (omitted keeps, null clears, any other JSON value replaces); pass takes state as its only other member. */
 export type ReplyResult =
-  | {action: "continue"; mask?: readonly {index: number; start: number; end: number; category?: string}[]; hold?: number; findings?: readonly TransformFinding[]; notice?: LocalizedText}
+  | {action: "continue"; mask?: readonly {index: number; start: number; end: number; category?: string}[]; hold?: number; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue}
   /** Lets the rest of this answer through: the instance is not called again for it, and the text it held passes on unchanged. The logs show it as continue. */
-  | {action: "pass"}
-  | {action: "stop"; code: string; message?: string; findings?: readonly TransformFinding[]; notice?: LocalizedText};
-/** Reads the assistant's answer text on Chat Completions, Responses, Claude Messages and Gemini generateContent and streamGenerateContent, and on Responses WebSocket and Realtime sessions, before the client gets it; a Realtime audio transcript is read only, so a mask on it stops the response; reasoning, tool calls, refusals, images, audio and annotations pass unread. A stream calls it on an output's first text, then when the output gained 32 UTF-16 code units, when an output ends and when an event without text arrives behind unread text; a non-stream answer once, with every output final. Once every instance passed or was skipped, no more JavaScript runs for the answer. Instances run as a pipeline, each on what the previous released. May call utils.fetch. */
-export declare function reply(ctx: TransformContext, res: {stream: boolean; outputs: readonly ReplyOutput[]}): ReplyResult;
+  | {action: "pass"; /** request-state@1 only. */ state?: JSONValue}
+  | {action: "stop"; code: string; message?: string; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue}
+  | ReplyResultRetry
+  | ReplyResultResample;
+/** Reads the assistant's answer text on Chat Completions, Responses, Claude Messages and Gemini generateContent and streamGenerateContent, and on Responses WebSocket and Realtime sessions, before the client gets it; a Realtime audio transcript is read only, so a mask on it stops the response; reasoning, tool calls, refusals, images, audio and annotations pass unread. A stream calls it on an output's first text, then when the output gained 32 UTF-16 code units, when an output ends and when an event without text arrives behind unread text; a non-stream answer once, with every output final. Once every instance passed or was skipped, no more JavaScript runs for the answer. Instances run as a pipeline, each on what the previous released. May call utils.fetch. With reply-usage@1, finishReason and usage are set on the call that ends the output and absent before it. */
+export declare function reply(ctx: TransformContext, res: {stream: boolean; outputs: readonly ReplyOutput[]; /** reply-usage@1 only. */ finishReason?: string; /** reply-usage@1 only. */ usage?: TransformUsage}): ReplyResult;
+/** resample-choose@1 only: one successful sample of a resample. index numbers the successful candidates from 0 in order; finishReason and usage are supplied whenever the sample has them (no other capability is needed). */
+export interface ChooseCandidate {index: number; text: string; finishReason?: string; usage?: TransformUsage}
+/** resample-choose@1 only: the result of choose. pick names a candidate index; an invalid result, a pick that names no candidate, or a throw makes the host choose candidate 0 and record the failure. mask's index is the chosen candidate's index and its spans are UTF-16 ranges of that candidate's text; the chosen text then takes the usual reply mask rules. The retry form also needs request-retry@1 and follows its rules. With request-state@1, state is accepted on either form. */
+export type ChooseResult =
+  | {pick: number; mask?: readonly {index: number; start: number; end: number; category?: string}[]; findings?: readonly TransformFinding[]; notice?: LocalizedText; /** request-state@1 only. */ state?: JSONValue}
+  | ReplyResultRetry;
+/** resample-choose@1 only: called once, synchronously, after every sample of a resample finished. ctx.stage is "reply"; ctx.retry and ctx.state are present when the plugin declares those capabilities. May call utils.relay.complete. */
+export declare function choose(ctx: TransformContext, res: {candidates: readonly ChooseCandidate[]}): ChooseResult;
 /** One finished request. request.body is the client body after ingress, null when it is not JSON. The response keeps its first 1 MiB: body for a non-stream response (JSON as its value, other text as a string, binary left out, left out when truncated), events for a stream (whole events, [DONE] and comments left out). usage is absent when nothing was billed; quota is 0 when nothing was charged. error is the error the client received. requestPlugins holds the entries of other.request_plugins. A WebSocket or Realtime response has stream true, contentType "" and the events the client received; Realtime has a null request.body and leaves audio deltas out. A task has task instead of response. */
 export interface ReportRecord {
   requestId: string;

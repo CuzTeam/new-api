@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://new-api.example/plugin/v1-reply-usage.schema.json",
+  "title": "Request plugin capability reply-usage@1",
+  "description": "Additive apiVersion 1 contract of the reply-usage@1 capability of the request processing part: res.finishReason and res.usage in the reply hook. The base manifest schema v1.schema.json is unchanged; this schema describes the additions only, not a plugin manifest. A plugin that reads these members must list \"reply-usage@1\" in meta.requiredCapabilities; a plugin without it does not see them, and the capability is separate from request-retry@1. The choose candidates of resample-choose@1 carry finishReason and usage without this token.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "requiredCapabilities"
+  ],
+  "properties": {
+    "capability": {
+      "const": "reply-usage@1"
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "contains": {
+        "const": "reply-usage@1"
+      },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+@[0-9]+$"
+      },
+      "description": "The token the plugin must list in meta.requiredCapabilities. The host rejects unknown, duplicate and unsupported tokens at load, older hosts reject the new tokens, and a plugin without the declaration gets an invalid result for the new actions and members."
+    },
+    "replyRes": {
+      "$ref": "#/$defs/replyUsage"
+    }
+  },
+  "$defs": {
+    "replyUsage": {
+      "type": "object",
+      "properties": {
+        "finishReason": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/transformUsage"
+        }
+      },
+      "description": "The members reply-usage@1 adds to the res argument of reply. They are given on the call that ends an output and absent before it, and only when the host has the value for the answer. res still carries stream and outputs."
+    },
+    "transformUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "totalTokens"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "Token counts of an answer."
+    }
+  }
+}

@@ -1705,3 +1705,13 @@ func TestPostTextConsumeQuotaLogsMissingUsageAsStructuredContent(t *testing.T) {
 		map[string]any{"key": "Upstream returned no usage, so nothing was charged (possibly an upstream timeout)"},
 	}, other["content_parts"])
 }
+
+func TestPostTextConsumeQuotaSkipsSuppressedRetryAttempt(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	common.SetContextKey(ctx, constant.ContextKeyRequestPluginBillingSuppressed, true)
+	info := &relaycommon.RelayInfo{UserId: 999, TokenId: 1, ChannelMeta: &relaycommon.ChannelMeta{ChannelId: 1}}
+	require.NotPanics(t, func() {
+		PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}, nil)
+	})
+}

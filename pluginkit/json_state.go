@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -15,16 +16,44 @@ const (
 	CapabilitySubmitSSEDelta = "submit-sse-delta@1"
 	CapabilityJSONOrder      = "json-order@1"
 	CapabilityDurationAuto   = "duration-auto@1"
+	// Request processing extensions (pluginkit/v1.md).
+	CapabilityRequestRetry   = "request-retry@1"
+	CapabilityRequestState   = "request-state@1"
+	CapabilityRelayComplete  = "relay-complete@1"
+	CapabilityResampleChoose = "resample-choose@1"
+	CapabilityReplyUsage     = "reply-usage@1"
 	MaxJSONToolBytes         = 1 << 20 // Encoded JSON held by the submit SSE accumulator.
 	maxJSONCloneBytes        = 4 << 20
 	maxJSONToolDepth         = 32
 	maxJSONToolNodes         = 32768
 	maxJSONChanges           = 256
+	// maxTransformStateBytes bounds one request state value, serialized.
+	maxTransformStateBytes = 16 << 10
 )
+
+// supportedCapabilities lists the capabilities this host implements, in
+// contract order. A host publishes it as supportedCapabilities.
+var supportedCapabilities = []string{
+	CapabilityJSONClone,
+	CapabilitySubmitSSEDelta,
+	CapabilityJSONOrder,
+	CapabilityDurationAuto,
+	CapabilityRequestRetry,
+	CapabilityRequestState,
+	CapabilityRelayComplete,
+	CapabilityResampleChoose,
+	CapabilityReplyUsage,
+}
+
+// SupportedCapabilities returns, in contract order, the capability tokens
+// this host implements. Each call returns a new slice.
+func SupportedCapabilities() []string {
+	return slices.Clone(supportedCapabilities)
+}
 
 // HasCapability describes host APIs independently of a plugin's mutable globals.
 func HasCapability(name string) bool {
-	return name == CapabilityJSONClone || name == CapabilitySubmitSSEDelta || name == CapabilityJSONOrder || name == CapabilityDurationAuto
+	return slices.Contains(supportedCapabilities, name)
 }
 
 // ValidateJSONPath checks a path into a JSON document by the rules of a JSON

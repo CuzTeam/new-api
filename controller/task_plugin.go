@@ -290,6 +290,9 @@ type taskPluginRuntimeStatus struct {
 	DatabaseError         string                   `json:"database_error,omitempty"`
 	LastRebuild           taskPluginRebuildOutcome `json:"last_rebuild"`
 	PluginErrors          map[string]string        `json:"plugin_errors"`
+	// SupportedCapabilities lists the capability tokens this host
+	// implements for meta.requiredCapabilities.
+	SupportedCapabilities []string `json:"supportedCapabilities"`
 }
 
 func ListTaskPlugins(c *gin.Context) {
@@ -426,9 +429,10 @@ func GetTaskPluginRuntime(c *gin.Context) {
 	}
 
 	status := taskPluginRuntimeStatus{
-		DatabaseRevision: lastDatabaseRevision,
-		LastRebuild:      lastRebuild,
-		PluginErrors:     pluginErrors,
+		DatabaseRevision:      lastDatabaseRevision,
+		LastRebuild:           lastRebuild,
+		PluginErrors:          pluginErrors,
+		SupportedCapabilities: jsplugin.SupportedCapabilities(),
 	}
 	databaseSnapshot, err := model.GetTaskPluginSyncSnapshot()
 	if err != nil {

@@ -176,6 +176,10 @@ type RelayInfo struct {
 	// requestPluginIngressRecord counts the ingress entries of
 	// RequestPluginRecord, which every attempt keeps.
 	requestPluginIngressRecord int
+	// RequestPluginRuntime is the request-level summary of the request
+	// processing extensions of the current request: attempts, retries, state
+	// size, relay calls and samples.
+	RequestPluginRuntime *RequestPluginRuntime
 
 	PriceData hosttypes.PriceData
 

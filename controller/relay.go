@@ -199,17 +199,51 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	attempt := 0
+	var lastChannel *model.Channel
+	attemptedChannels := map[int]bool{}
+	var pendingRetryChannel string
+	var lastSampleError *types.NewAPIError
+
+	for {
+		if retryParam.GetRetry() > common.RetryTimes {
+			break
+		}
 		relayInfo.StreamStatus = nil
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
-		relayInfo.RetryIndex = retryParam.GetRetry()
-		channel, channelErr := getChannel(c, relayInfo, retryParam)
+		relayInfo.RetryIndex = attempt
+		requestplugin.BeginAttempt(c)
+
+		var channel *model.Channel
+		var channelErr *types.NewAPIError
+		switch {
+		case pendingRetryChannel == "same" && lastChannel != nil:
+			// The retry stays on the same channel; its key pool rotates as
+			// an ordinary retry does.
+			sameChannel := lastChannel
+			if full, err := model.CacheGetChannel(lastChannel.Id); err == nil && full != nil {
+				sameChannel = full
+			}
+			relayInfo.ChannelMeta = nil
+			if err := middleware.SetupContextForSelectedChannel(c, sameChannel, relayInfo.OriginModelName); err != nil {
+				channelErr = err
+			} else {
+				channel, channelErr = getChannel(c, relayInfo, retryParam)
+			}
+		case pendingRetryChannel == "next" && lastChannel != nil:
+			channel, channelErr = selectNextPluginChannel(c, relayInfo, retryParam, attemptedChannels, lastChannel)
+		default:
+			channel, channelErr = getChannel(c, relayInfo, retryParam)
+		}
+		pendingRetryChannel = ""
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
 			newAPIError = channelErr
 			break
 		}
+		lastChannel = channel
+		attemptedChannels[channel.Id] = true
 		service.AppendUsedChannel(c, channel.Id)
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
 			newAPIError = billingErr
@@ -243,9 +277,67 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		finishReply()
 
+		// A reply retry discards this attempt before any byte was released.
+		// A handler error caused by canceling a retried stream is not a
+		// channel error.
+		if retry := requestplugin.TakeRetry(c); retry != nil {
+			newAPIError = nil
+			if err := preparePluginRetry(c, relayFormat, relayInfo, retry); err != nil {
+				newAPIError = err
+				break
+			}
+			retryParam.ModelName = relayInfo.OriginModelName
+			pendingRetryChannel = retry.Channel
+			attempt++
+			continue
+		}
+		if requestplugin.SamplingReady(c) {
+			if newAPIError != nil {
+				lastSampleError = newAPIError
+				newAPIError = nil
+			}
+			outcome := requestplugin.FinishSampling(c, relayInfo)
+			if retry := requestplugin.TakeRetry(c); retry != nil {
+				if err := preparePluginRetry(c, relayFormat, relayInfo, retry); err != nil {
+					newAPIError = err
+					break
+				}
+				retryParam.ModelName = relayInfo.OriginModelName
+				pendingRetryChannel = retry.Channel
+				attempt++
+				continue
+			}
+			if outcome != nil {
+				writeSampleOutcome(c, outcome)
+				service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
+				relayInfo.LastError = nil
+				requestplugin.SyncRuntime(c, relayInfo)
+				return
+			}
+			if lastSampleError != nil {
+				newAPIError = lastSampleError
+			} else {
+				newAPIError = types.NewError(errors.New("every resample failed"), types.ErrorCodeBadResponse)
+			}
+		} else if requestplugin.SamplingActive(c) {
+			// A sample attempt finished. Failed samples are not candidates;
+			// the request goes on with the next sample.
+			if newAPIError != nil {
+				lastSampleError = newAPIError
+				newAPIError = nil
+			}
+			if err := prepareSampleAttempt(c, relayFormat, relayInfo); err != nil {
+				newAPIError = err
+				break
+			}
+			attempt++
+			continue
+		}
+
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
 			relayInfo.LastError = nil
+			requestplugin.SyncRuntime(c, relayInfo)
 			return
 		}
 
@@ -259,6 +351,8 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if decision.Action != "retry" {
 			break
 		}
+		retryParam.IncreaseRetry()
+		attempt++
 	}
 
 	useChannel := c.GetStringSlice("use_channel")

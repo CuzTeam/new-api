@@ -506,7 +506,7 @@ func CompilePlugin(source string, options Options) (*LoadedPlugin, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, stage := range append(slices.Clone(TransformStages), ReplyHook, ReportHook) {
+	for _, stage := range append(append(slices.Clone(TransformStages), ReplyHook, ReportHook), ChooseHook) {
 		if !engine.HasExport(stage) {
 			continue
 		}
@@ -1147,21 +1147,35 @@ func decodeMeta(value any) (Meta, error) {
 
 // ValidateV1Meta applies the metadata constraints published in
 // v1.schema.json to administrator uploads.
+// ValidateCapabilityDeclaration checks a requiredCapabilities list against a
+// host's supported tokens: an unknown token (a capability the host does not
+// support) and a duplicate are both refused with the token's name. A host
+// validates against its SupportedCapabilities; an older host's list lacks the
+// extension tokens, so it refuses a plugin declaring them at load.
+func ValidateCapabilityDeclaration(names, supported []string) error {
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if !slices.Contains(supported, name) || seen[name] {
+			return fmt.Errorf("unsupported or duplicate required capability %q", name)
+		}
+		seen[name] = true
+	}
+	return nil
+}
+
 func ValidateV1Meta(meta Meta) error {
 	meta = cloneMeta(meta)
 	return normalizeV1Meta(&meta)
 }
 
 func normalizeV1Meta(meta *Meta) error {
-	seenCapabilities := make(map[string]bool, len(meta.RequiredCapabilities))
+	if err := ValidateCapabilityDeclaration(meta.RequiredCapabilities, SupportedCapabilities()); err != nil {
+		return err
+	}
 	for _, name := range meta.RequiredCapabilities {
-		if !HasCapability(name) || seenCapabilities[name] {
-			return fmt.Errorf("unsupported or duplicate required capability %q", name)
-		}
 		if name == CapabilitySubmitSSEDelta && !slices.Contains(meta.SubmitResponseTypes, "sse") {
 			return fmt.Errorf("%s requires submitResponseTypes to include sse", name)
 		}
-		seenCapabilities[name] = true
 	}
 	seenUpstreams := make(map[string]bool, len(meta.Upstreams))
 	for _, kind := range meta.Upstreams {

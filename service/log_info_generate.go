@@ -161,10 +161,15 @@ func appendParamOverrideInfo(relayInfo *relaycommon.RelayInfo, other *model.LogO
 // their request. A retry rewrites the attempt's entries in place, so the
 // log keeps a copy.
 func appendRequestPluginRecord(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {
-	if relayInfo == nil || other == nil || len(relayInfo.RequestPluginRecord) == 0 {
+	if relayInfo == nil || other == nil {
 		return
 	}
-	other.SetPublic("request_plugins", relaycommon.CapRequestPluginRecord(slices.Clone(relayInfo.RequestPluginRecord)))
+	if len(relayInfo.RequestPluginRecord) > 0 {
+		other.SetPublic("request_plugins", relaycommon.CapRequestPluginRecord(slices.Clone(relayInfo.RequestPluginRecord)))
+	}
+	if relayInfo.RequestPluginRuntime != nil {
+		other.SetPublic("request_plugin_runtime", relayInfo.RequestPluginRuntime)
+	}
 }
 
 func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther) {

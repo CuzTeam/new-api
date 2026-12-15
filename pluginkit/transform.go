@@ -27,6 +27,96 @@ const ReportHook = "report"
 // a plugin a request processing part, as a stage hook does.
 const ReplyHook = "reply"
 
+// ChooseHook is the export that picks one of the samples a reply hook asked
+// for with action "resample". It belongs to the resample-choose@1 extension.
+const ChooseHook = "choose"
+
+// Limits of the request processing extensions, part of the published plugin
+// contract (pluginkit/v1.md).
+const (
+	maxRetryPatchOps         = 512
+	maxRetryModelRunes       = 128
+	maxResampleSamples       = 4
+	minResampleSamples       = 2
+	maxRelayMessages         = 512
+	maxRelayMessageRunes     = 1 << 20
+	maxRelayMaxTokens        = 4096
+	minRelayMaxTokens        = 1
+	maxRelayTotalRunes       = 8 << 20
+	maxRelayTimeoutMS        = 15000
+	maxRelayModelRunes       = 128
+	maxTransformRetryMessage = 256
+)
+
+var mediaPlaceholderPattern = regexp.MustCompile(`\[media:\d+\]`)
+
+// ReasoningEfforts are the reasoning efforts a retry set override or a
+// relay.complete request may name.
+var reasoningEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// TransformRetry is the read-only ctx.retry of a request-retry@1 plugin.
+type TransformRetry struct {
+	Index     int      `json:"index"`
+	Remaining int      `json:"remaining"`
+	ElapsedMs int64    `json:"elapsedMs"`
+	Codes     []string `json:"codes"`
+}
+
+// TransformUsage is the token usage of an answer.
+type TransformUsage struct {
+	InputTokens  int `json:"inputTokens"`
+	OutputTokens int `json:"outputTokens"`
+	TotalTokens  int `json:"totalTokens"`
+}
+
+// RetryOverrides is the set member of a retry or resample result: request
+// parameters for the next attempt.
+type RetryOverrides struct {
+	Temperature     *float64 `json:"temperature,omitempty"`
+	TopP            *float64 `json:"top_p,omitempty"`
+	MaxTokens       *int     `json:"max_tokens,omitempty"`
+	ReasoningEffort string   `json:"reasoning_effort,omitempty"`
+}
+
+// ReplyRetry is the retry member of a reply or choose result, checked by
+// CallReply or CallChoose.
+type ReplyRetry struct {
+	Code    string `json:"code"`
+	Message string `json:"message,omitempty"`
+	// Patch is the raw JSON array of JSON patch operations for the next
+	// attempt's client body.
+	Patch   json.RawMessage `json:"patch,omitempty"`
+	Set     *RetryOverrides `json:"set,omitempty"`
+	Model   string          `json:"model,omitempty"`
+	Channel string          `json:"channel,omitempty"`
+}
+
+// ReplyResample is the resample action of a reply result, checked by
+// CallReply.
+type ReplyResample struct {
+	Samples int             `json:"samples"`
+	Set     *RetryOverrides `json:"set,omitempty"`
+}
+
+// ChooseCandidate is one buffered sample a choose hook picks from.
+type ChooseCandidate struct {
+	Index        int             `json:"index"`
+	Text         string          `json:"text"`
+	FinishReason string          `json:"finishReason,omitempty"`
+	Usage        *TransformUsage `json:"usage,omitempty"`
+}
+
+// ChooseResult is a choose hook result whose shape CallChoose checked. Pick
+// is meaningful when Retry is nil.
+type ChooseResult struct {
+	Pick     int
+	Masks    []ReplyMask
+	Findings []TransformFinding
+	Notice   LocalizedText
+	State    json.RawMessage
+	Retry    *ReplyRetry
+}
+
 // Limits on a stage hook result, part of the published plugin contract
 // (v1.md).
 const (
@@ -180,8 +270,28 @@ type TransformContext struct {
 	// Media gives the hook's utils the request's attachments; nil when the
 	// stage offers none.
 	Media MediaSource `json:"-"`
+	// State is the request-local state of this instance under
+	// request-state@1; nil when it has none.
+	State json.RawMessage `json:"-"`
+	// Retry is the retry context of this request under request-retry@1.
+	Retry *TransformRetry `json:"-"`
+	// ReplyFinishReason and ReplyUsage are the answer metadata a reply hook
+	// reads under reply-usage@1, when the answer is final and carries them.
+	ReplyFinishReason string          `json:"-"`
+	ReplyUsage        *TransformUsage `json:"-"`
 	// keywordFields are the plugin's keywords format properties.
 	keywordFields []string
+	// capabilities are the capabilities the plugin declared for this call.
+	capabilities []string
+}
+
+// HasCapability reports whether the plugin declared the capability token.
+func (m Meta) HasCapability(name string) bool {
+	return slices.Contains(m.RequiredCapabilities, name)
+}
+
+func (c *TransformContext) hasCapability(name string) bool {
+	return c != nil && slices.Contains(c.capabilities, name)
 }
 
 type TransformMedia struct {
@@ -230,6 +340,9 @@ type TransformResult struct {
 	// Notice is the plugin's plain explanation of what it did, which the host
 	// shows users in the log; nil when absent.
 	Notice LocalizedText
+	// State is the request-local state to replace this instance's state with
+	// under request-state@1; nil when the result omitted it.
+	State json.RawMessage
 }
 
 // Classes of a TransformError.
@@ -328,13 +441,14 @@ func (p *LoadedPlugin) CallTransform(ctx context.Context, tctx TransformContext,
 	}
 	// utils.paramOverride reads the stage from tctx.
 	tctx.keywordFields = p.Meta.ConfigSchema.KeywordFields()
+	tctx.capabilities = p.Meta.RequiredCapabilities
 	callCtx := context.WithValue(ctx, transformContextKey{}, &tctx)
 	result, effects, err := p.Engine.CallPathWithMemberJSON(callCtx, 0, "effects", tctx.Stage, nil, p.transformHookContext(&tctx), request)
 	if err != nil {
 		failure.classify(err)
 		return TransformResult{}, failure
 	}
-	decoded, reason := decodeTransformResult(result, effects)
+	decoded, reason := decodeTransformResult(result, effects, p.Meta)
 	if reason != "" {
 		failure.Class, failure.reason = TransformErrorResult, reason
 		return TransformResult{}, failure
@@ -353,6 +467,7 @@ func (p *LoadedPlugin) CallReport(ctx context.Context, tctx TransformContext, re
 	}
 	tctx.Stage = ReportHook
 	tctx.keywordFields = p.Meta.ConfigSchema.KeywordFields()
+	tctx.capabilities = p.Meta.RequiredCapabilities
 	callCtx := context.WithValue(ctx, transformContextKey{}, &tctx)
 	if _, _, err := p.Engine.call(callCtx, callOptions{discardResult: true}, ReportHook, nil, p.transformHookContext(&tctx), RawJSON(record)); err != nil {
 		failure.classify(err)
@@ -397,6 +512,29 @@ func (p *LoadedPlugin) transformHookContext(tctx *TransformContext) map[string]a
 	if tctx.Channel != nil {
 		hookCtx["channel"] = map[string]any{"id": tctx.Channel.ID, "type": tctx.Channel.Type}
 	}
+	if tctx.hasCapability(CapabilityRequestState) {
+		if len(tctx.State) > 0 && string(tctx.State) != "null" {
+			hookCtx["state"] = RawJSON(tctx.State)
+		} else {
+			hookCtx["state"] = map[string]any{}
+		}
+	}
+	if tctx.hasCapability(CapabilityRequestRetry) {
+		retry := tctx.Retry
+		if retry == nil {
+			retry = &TransformRetry{Codes: []string{}}
+		}
+		codes := retry.Codes
+		if codes == nil {
+			codes = []string{}
+		}
+		hookCtx["retry"] = map[string]any{
+			"index":     retry.Index,
+			"remaining": retry.Remaining,
+			"elapsedMs": retry.ElapsedMs,
+			"codes":     codes,
+		}
+	}
 	return hookCtx
 }
 
@@ -418,9 +556,9 @@ func (e *TransformError) classify(err error) {
 
 // decodeTransformResult checks a stage hook result: {action: "continue",
 // effects?, findings?} or {action: "reject", code, message?, ruleId?,
-// findings?}. The reason it returns names the member at fault, never its
-// value.
-func decodeTransformResult(result any, effects json.RawMessage) (TransformResult, string) {
+// findings?}, plus state under request-state@1. The reason it returns names
+// the member at fault, never its value.
+func decodeTransformResult(result any, effects json.RawMessage, meta Meta) (TransformResult, string) {
 	object, ok := result.(map[string]any)
 	if !ok {
 		return TransformResult{}, "the result must be an object"
@@ -431,9 +569,14 @@ func decodeTransformResult(result any, effects json.RawMessage) (TransformResult
 	if decoded.Notice, decoded.Findings, reason = decodeNoticeAndFindings(object); reason != "" {
 		return TransformResult{}, reason
 	}
+	withState := meta.HasCapability(CapabilityRequestState)
+	base := []string{"action", "findings", "notice"}
+	if withState {
+		base = append(base, "state")
+	}
 	switch action {
 	case "continue":
-		if err := allowMembers(object, "", "action", "effects", "findings", "notice"); err != nil {
+		if err := allowMembers(object, "", append(base, "effects")...); err != nil {
 			return TransformResult{}, err.Error()
 		}
 		if object["effects"] != nil {
@@ -443,7 +586,7 @@ func decodeTransformResult(result any, effects json.RawMessage) (TransformResult
 			decoded.Effects = effects
 		}
 	case "reject":
-		if err := allowMembers(object, "", "action", "code", "message", "ruleId", "findings", "notice"); err != nil {
+		if err := allowMembers(object, "", append(base, "code", "message", "ruleId")...); err != nil {
 			return TransformResult{}, err.Error()
 		}
 		code, err := optionalString(object, "code", "")
@@ -464,7 +607,52 @@ func decodeTransformResult(result any, effects json.RawMessage) (TransformResult
 	default:
 		return TransformResult{}, `action must be "continue" or "reject"`
 	}
+	if withState {
+		state, present, reason := decodeResultState(object)
+		if reason != "" {
+			return TransformResult{}, reason
+		}
+		if present {
+			decoded.State = state
+		}
+	}
 	return decoded, ""
+}
+
+// decodeResultState reads the state member of a result under
+// request-state@1: nil clears the instance state. present is false when the
+// result omitted the member.
+func decodeResultState(object map[string]any) (state json.RawMessage, present bool, reason string) {
+	value, exists := object["state"]
+	if !exists {
+		return nil, false, ""
+	}
+	if value == nil {
+		return json.RawMessage("null"), true, ""
+	}
+	validated, err := validateTransformState(value)
+	if err != nil {
+		return nil, true, "state " + err.Error()
+	}
+	return validated, true, ""
+}
+
+// validateTransformState checks a state value and returns its JSON text. It
+// follows json.clone's normalization and limits, with the 16 KiB size bound
+// of request state.
+func validateTransformState(value any) (json.RawMessage, error) {
+	budget := &jsonStateBudget{ctx: context.Background(), bytes: 4 * maxTransformStateBytes, nodes: maxJSONToolNodes}
+	if _, err := newJSONStateNode(value, 0, budget); err != nil {
+		return nil, err
+	}
+	encoded, err := marshalJSON(value)
+	if err != nil {
+		return nil, err
+	}
+	if len(encoded) > maxTransformStateBytes {
+		return nil, fmt.Errorf("exceeds %d bytes", maxTransformStateBytes)
+	}
+	return encoded, nil
 }
 
 // decodeNoticeAndFindings reads the notice and findings members a stage or
@@ -540,13 +728,16 @@ type ReplyMask struct {
 
 // ReplyResult is a reply hook result whose shape CallReply checked.
 type ReplyResult struct {
-	Action   string // "continue", "pass" or "stop"
+	Action   string // "continue", "pass", "stop", "retry" or "resample"
 	Masks    []ReplyMask
 	Hold     int
 	Findings []TransformFinding
 	Notice   LocalizedText
 	Code     string
 	Message  string
+	State    json.RawMessage
+	Retry    *ReplyRetry
+	Resample *ReplyResample
 }
 
 // CallReply runs the reply hook with tctx.Stage "reply" on outputs and checks
@@ -567,13 +758,27 @@ func (p *LoadedPlugin) CallReply(ctx context.Context, tctx TransformContext, str
 		lengths[output.Index] = UTF16Len(output.Text)
 	}
 	tctx.keywordFields = p.Meta.ConfigSchema.KeywordFields()
+	tctx.capabilities = p.Meta.RequiredCapabilities
 	callCtx := context.WithValue(ctx, transformContextKey{}, &tctx)
-	result, _, err := p.Engine.call(callCtx, callOptions{}, ReplyHook, nil, p.transformHookContext(&tctx), map[string]any{"stream": stream, "outputs": items})
+	res := map[string]any{"stream": stream, "outputs": items}
+	if p.Meta.HasCapability(CapabilityReplyUsage) {
+		if tctx.ReplyFinishReason != "" {
+			res["finishReason"] = tctx.ReplyFinishReason
+		}
+		if tctx.ReplyUsage != nil {
+			res["usage"] = map[string]any{
+				"inputTokens":  tctx.ReplyUsage.InputTokens,
+				"outputTokens": tctx.ReplyUsage.OutputTokens,
+				"totalTokens":  tctx.ReplyUsage.TotalTokens,
+			}
+		}
+	}
+	result, _, err := p.Engine.call(callCtx, callOptions{}, ReplyHook, nil, p.transformHookContext(&tctx), res)
 	if err != nil {
 		failure.classify(err)
 		return ReplyResult{}, failure
 	}
-	decoded, reason := decodeReplyResult(result, lengths)
+	decoded, reason := decodeReplyResult(result, lengths, stream, p.Meta)
 	if reason != "" {
 		failure.Class, failure.reason = TransformErrorResult, reason
 		return ReplyResult{}, failure
@@ -582,10 +787,11 @@ func (p *LoadedPlugin) CallReply(ctx context.Context, tctx TransformContext, str
 }
 
 // decodeReplyResult checks a reply hook result: {action: "continue", mask?,
-// hold?, findings?, notice?} or {action: "stop", code, message?, findings?,
-// notice?}. lengths are the UTF-16 lengths of the texts by output index. The
-// reason it returns names the member at fault, never its value.
-func decodeReplyResult(result any, lengths map[int]int) (ReplyResult, string) {
+// hold?, findings?, notice?}, {action: "stop", code, message?, findings?,
+// notice?}, and under the extensions retry and resample. lengths are the
+// UTF-16 lengths of the texts by output index. The reason it returns names
+// the member at fault, never its value.
+func decodeReplyResult(result any, lengths map[int]int, stream bool, meta Meta) (ReplyResult, string) {
 	object, ok := result.(map[string]any)
 	if !ok {
 		return ReplyResult{}, "the result must be an object"
@@ -596,9 +802,13 @@ func decodeReplyResult(result any, lengths map[int]int) (ReplyResult, string) {
 	if decoded.Notice, decoded.Findings, reason = decodeNoticeAndFindings(object); reason != "" {
 		return ReplyResult{}, reason
 	}
+	base := []string{"action", "findings", "notice"}
+	if meta.HasCapability(CapabilityRequestState) {
+		base = append(base, "state")
+	}
 	switch action {
 	case "continue":
-		if err := allowMembers(object, "", "action", "mask", "hold", "findings", "notice"); err != nil {
+		if err := allowMembers(object, "", append(base, "mask", "hold")...); err != nil {
 			return ReplyResult{}, err.Error()
 		}
 		if object["hold"] != nil {
@@ -608,44 +818,23 @@ func decodeReplyResult(result any, lengths map[int]int) (ReplyResult, string) {
 			}
 			decoded.Hold = int(hold)
 		}
-		if object["mask"] == nil {
-			return decoded, ""
-		}
-		items, isArray := object["mask"].([]any)
-		if !isArray || len(items) > maxReplyMasks {
-			return ReplyResult{}, fmt.Sprintf("mask must be an array of at most %d entries", maxReplyMasks)
-		}
-		for index, item := range items {
-			subject := fmt.Sprintf("mask[%d]", index)
-			mask, isObject := item.(map[string]any)
-			if !isObject {
-				return ReplyResult{}, subject + " must be an object"
+		if object["mask"] != nil {
+			masks, reason := decodeReplyMasks(object["mask"], lengths)
+			if reason != "" {
+				return ReplyResult{}, reason
 			}
-			if err := allowMembers(mask, subject, "index", "start", "end", "category"); err != nil {
-				return ReplyResult{}, err.Error()
-			}
-			output, isInteger := integerValue(mask["index"])
-			length, known := lengths[int(output)]
-			if !isInteger || !known {
-				return ReplyResult{}, subject + ".index must be the index of an output of the call"
-			}
-			start, startInteger := integerValue(mask["start"])
-			end, endInteger := integerValue(mask["end"])
-			if !startInteger || !endInteger || start < 0 || start >= end || end > int64(length) {
-				return ReplyResult{}, subject + " must satisfy 0 <= start < end <= text.length"
-			}
-			category, err := optionalString(mask, "category", subject)
-			if err != nil || utf8.RuneCountInString(category) > maxTransformTextRunes {
-				return ReplyResult{}, fmt.Sprintf("%s.category must be a string of at most %d characters", subject, maxTransformTextRunes)
-			}
-			decoded.Masks = append(decoded.Masks, ReplyMask{Index: int(output), Start: int(start), End: int(end), Category: category})
+			decoded.Masks = masks
 		}
 	case "pass":
-		if err := allowMembers(object, "", "action"); err != nil {
+		allowed := []string{"action"}
+		if meta.HasCapability(CapabilityRequestState) {
+			allowed = append(allowed, "state")
+		}
+		if err := allowMembers(object, "", allowed...); err != nil {
 			return ReplyResult{}, err.Error()
 		}
 	case "stop":
-		if err := allowMembers(object, "", "action", "code", "message", "findings", "notice"); err != nil {
+		if err := allowMembers(object, "", append(base, "code", "message")...); err != nil {
 			return ReplyResult{}, err.Error()
 		}
 		code, err := optionalString(object, "code", "")
@@ -658,8 +847,394 @@ func decodeReplyResult(result any, lengths map[int]int) (ReplyResult, string) {
 			return ReplyResult{}, fmt.Sprintf("message must be a string of at most %d characters", maxTransformTextRunes)
 		}
 		decoded.Message = message
+	case "retry":
+		if !meta.HasCapability(CapabilityRequestRetry) {
+			return ReplyResult{}, replyActionError(meta)
+		}
+		if err := allowMembers(object, "", append(base, "code", "message", "patch", "set", "model", "channel")...); err != nil {
+			return ReplyResult{}, err.Error()
+		}
+		retry, reason := decodeReplyRetry(object)
+		if reason != "" {
+			return ReplyResult{}, reason
+		}
+		decoded.Retry = retry
+	case "resample":
+		if !meta.HasCapability(CapabilityResampleChoose) {
+			return ReplyResult{}, replyActionError(meta)
+		}
+		if stream {
+			return ReplyResult{}, "resample is available only for a non-stream answer"
+		}
+		if err := allowMembers(object, "", append(base, "samples", "set")...); err != nil {
+			return ReplyResult{}, err.Error()
+		}
+		resample, reason := decodeReplyResample(object)
+		if reason != "" {
+			return ReplyResult{}, reason
+		}
+		decoded.Resample = resample
 	default:
-		return ReplyResult{}, `action must be "continue", "pass" or "stop"`
+		return ReplyResult{}, replyActionError(meta)
+	}
+	if meta.HasCapability(CapabilityRequestState) {
+		state, present, reason := decodeResultState(object)
+		if reason != "" {
+			return ReplyResult{}, reason
+		}
+		if present {
+			decoded.State = state
+		}
+	}
+	return decoded, ""
+}
+
+// replyActionError is the invalid action message for the capabilities the
+// plugin declared. A plugin without extensions keeps the original message.
+func replyActionError(meta Meta) string {
+	actions := `"continue", "pass" or "stop"`
+	if meta.HasCapability(CapabilityRequestRetry) && meta.HasCapability(CapabilityResampleChoose) {
+		return `action must be "continue", "pass", "stop", "retry" or "resample"`
+	}
+	if meta.HasCapability(CapabilityRequestRetry) {
+		return `action must be "continue", "pass", "stop" or "retry"`
+	}
+	if meta.HasCapability(CapabilityResampleChoose) {
+		return `action must be "continue", "pass", "stop" or "resample"`
+	}
+	return "action must be " + actions
+}
+
+// decodeReplyMasks checks a mask array against the text lengths of a call.
+func decodeReplyMasks(value any, lengths map[int]int) ([]ReplyMask, string) {
+	items, isArray := value.([]any)
+	if !isArray || len(items) > maxReplyMasks {
+		return nil, fmt.Sprintf("mask must be an array of at most %d entries", maxReplyMasks)
+	}
+	var masks []ReplyMask
+	for index, item := range items {
+		subject := fmt.Sprintf("mask[%d]", index)
+		mask, isObject := item.(map[string]any)
+		if !isObject {
+			return nil, subject + " must be an object"
+		}
+		if err := allowMembers(mask, subject, "index", "start", "end", "category"); err != nil {
+			return nil, err.Error()
+		}
+		output, isInteger := integerValue(mask["index"])
+		length, known := lengths[int(output)]
+		if !isInteger || !known {
+			return nil, subject + ".index must be the index of an output of the call"
+		}
+		start, startInteger := integerValue(mask["start"])
+		end, endInteger := integerValue(mask["end"])
+		if !startInteger || !endInteger || start < 0 || start >= end || end > int64(length) {
+			return nil, subject + " must satisfy 0 <= start < end <= text.length"
+		}
+		category, err := optionalString(mask, "category", subject)
+		if err != nil || utf8.RuneCountInString(category) > maxTransformTextRunes {
+			return nil, fmt.Sprintf("%s.category must be a string of at most %d characters", subject, maxTransformTextRunes)
+		}
+		masks = append(masks, ReplyMask{Index: int(output), Start: int(start), End: int(end), Category: category})
+	}
+	return masks, ""
+}
+
+// decodeReplyRetry checks the retry members of a reply or choose result.
+func decodeReplyRetry(object map[string]any) (*ReplyRetry, string) {
+	code, err := optionalString(object, "code", "")
+	if err != nil || !transformCodePattern.MatchString(code) {
+		return nil, "code must match " + transformCodePattern.String()
+	}
+	message, err := optionalString(object, "message", "")
+	if err != nil || utf8.RuneCountInString(message) > maxTransformRetryMessage {
+		return nil, fmt.Sprintf("message must be a string of at most %d characters", maxTransformRetryMessage)
+	}
+	retry := &ReplyRetry{Code: code, Message: message, Channel: "same"}
+	if object["patch"] != nil {
+		patch, reason := decodeReplyPatch(object["patch"])
+		if reason != "" {
+			return nil, reason
+		}
+		retry.Patch = patch
+	}
+	if object["set"] != nil {
+		set, reason := decodeRetryOverrides(object["set"])
+		if reason != "" {
+			return nil, reason
+		}
+		retry.Set = set
+	}
+	if object["model"] != nil {
+		model, err := optionalString(object, "model", "")
+		if err != nil || strings.TrimSpace(model) == "" || utf8.RuneCountInString(model) > maxRetryModelRunes {
+			return nil, fmt.Sprintf("model must be a non-empty string of at most %d characters", maxRetryModelRunes)
+		}
+		retry.Model = model
+	}
+	if object["channel"] != nil {
+		channel, err := optionalString(object, "channel", "")
+		if err != nil || (channel != "same" && channel != "next") {
+			return nil, `channel must be "same" or "next"`
+		}
+		retry.Channel = channel
+	}
+	return retry, ""
+}
+
+// decodeReplyPatch checks the patch member of a retry result: a JSON patch
+// array of at most 512 operations, same shape as a json.patch effect. The
+// host applies and guards it against the client body.
+func decodeReplyPatch(value any) (json.RawMessage, string) {
+	items, isArray := value.([]any)
+	if !isArray || len(items) > maxRetryPatchOps {
+		return nil, fmt.Sprintf("patch must be an array of at most %d JSON patch operations", maxRetryPatchOps)
+	}
+	for index, item := range items {
+		subject := fmt.Sprintf("patch[%d]", index)
+		op, isObject := item.(map[string]any)
+		if !isObject {
+			return nil, subject + " must be an object"
+		}
+		name, _ := op["op"].(string)
+		var allowed []string
+		switch name {
+		case "add", "replace", "test":
+			allowed = []string{"op", "path", "value"}
+		case "remove":
+			allowed = []string{"op", "path"}
+		case "move", "copy":
+			allowed = []string{"op", "path", "from"}
+		default:
+			return nil, subject + ".op must be add, remove, replace, move, copy or test"
+		}
+		if err := allowMembers(op, subject, allowed...); err != nil {
+			return nil, err.Error()
+		}
+		path, _ := op["path"].(string)
+		if _, isString := op["path"].(string); !isString || path == "" || !strings.HasPrefix(path, "/") {
+			return nil, subject + ".path must be a JSON Pointer"
+		}
+		if name == "move" || name == "copy" {
+			from, isString := op["from"].(string)
+			if !isString || from == "" || !strings.HasPrefix(from, "/") {
+				return nil, subject + ".from must be a JSON Pointer"
+			}
+		}
+		if name == "add" || name == "replace" || name == "test" {
+			if _, present := op["value"]; !present {
+				return nil, subject + " requires a value"
+			}
+			if containsMediaPlaceholder(op["value"]) {
+				return nil, subject + ": a patch value must not contain a media placeholder"
+			}
+		}
+	}
+	encoded, err := marshalJSON(items)
+	if err != nil {
+		return nil, "patch must be a JSON value"
+	}
+	return encoded, ""
+}
+
+func containsMediaPlaceholder(value any) bool {
+	switch typed := value.(type) {
+	case string:
+		return mediaPlaceholderPattern.MatchString(typed)
+	case []any:
+		return slices.ContainsFunc(typed, containsMediaPlaceholder)
+	case map[string]any:
+		for _, item := range typed {
+			if containsMediaPlaceholder(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// decodeReplyResample checks the resample members of a reply result.
+func decodeReplyResample(object map[string]any) (*ReplyResample, string) {
+	samples, ok := integerValue(object["samples"])
+	if !ok || samples < minResampleSamples || samples > maxResampleSamples {
+		return nil, fmt.Sprintf("samples must be an integer from %d to %d", minResampleSamples, maxResampleSamples)
+	}
+	resample := &ReplyResample{Samples: int(samples)}
+	if object["set"] != nil {
+		set, reason := decodeRetryOverrides(object["set"])
+		if reason != "" {
+			return nil, reason
+		}
+		resample.Set = set
+	}
+	return resample, ""
+}
+
+// decodeRetryOverrides checks a retry set member.
+func decodeRetryOverrides(value any) (*RetryOverrides, string) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil, "set must be an object"
+	}
+	if err := allowMembers(object, "set", "temperature", "top_p", "max_tokens", "reasoning_effort"); err != nil {
+		return nil, err.Error()
+	}
+	set := &RetryOverrides{}
+	if object["temperature"] != nil {
+		number, ok := numberValue(object["temperature"])
+		if !ok || number < 0 || number > 2 {
+			return nil, "set.temperature must be a number from 0 to 2"
+		}
+		set.Temperature = &number
+	}
+	if object["top_p"] != nil {
+		number, ok := numberValue(object["top_p"])
+		if !ok || number < 0 || number > 1 {
+			return nil, "set.top_p must be a number from 0 to 1"
+		}
+		set.TopP = &number
+	}
+	if object["max_tokens"] != nil {
+		number, ok := integerValue(object["max_tokens"])
+		if !ok || number < 1 || number > 1_000_000 {
+			return nil, "set.max_tokens must be an integer from 1 to 1000000"
+		}
+		value := int(number)
+		set.MaxTokens = &value
+	}
+	if object["reasoning_effort"] != nil {
+		effort, err := optionalString(object, "reasoning_effort", "set")
+		if err != nil || !slices.Contains(reasoningEfforts, effort) {
+			return nil, "set.reasoning_effort must be one of " + strings.Join(reasoningEfforts, ", ")
+		}
+		set.ReasoningEffort = effort
+	}
+	return set, ""
+}
+
+func numberValue(value any) (float64, bool) {
+	switch number := value.(type) {
+	case float64:
+		return number, true
+	case int:
+		return float64(number), true
+	case int64:
+		return float64(number), true
+	}
+	return 0, false
+}
+
+// CallChoose runs the choose hook with the buffered samples and checks its
+// result: {pick, mask?, findings?, notice?, state?} or a retry result. It is
+// available to a plugin declaring resample-choose@1. Every error is a
+// *TransformError.
+func (p *LoadedPlugin) CallChoose(ctx context.Context, tctx TransformContext, candidates []ChooseCandidate) (ChooseResult, error) {
+	failure := &TransformError{Plugin: p.Meta.Key, Hook: ChooseHook, Class: TransformErrorFailed}
+	if !p.Meta.HasCapability(CapabilityResampleChoose) {
+		failure.Class, failure.reason = TransformErrorResult, "choose requires resample-choose@1"
+		return ChooseResult{}, failure
+	}
+	if !slices.Contains(p.Meta.transformHooks, ChooseHook) {
+		failure.reason = "the plugin does not export it"
+		return ChooseResult{}, failure
+	}
+	tctx.Stage = ReplyHook
+	items := make([]any, 0, len(candidates))
+	lengths := make(map[int]int, len(candidates))
+	for _, candidate := range candidates {
+		entry := map[string]any{"index": candidate.Index, "text": candidate.Text}
+		if candidate.FinishReason != "" {
+			entry["finishReason"] = candidate.FinishReason
+		}
+		if candidate.Usage != nil {
+			entry["usage"] = map[string]any{
+				"inputTokens":  candidate.Usage.InputTokens,
+				"outputTokens": candidate.Usage.OutputTokens,
+				"totalTokens":  candidate.Usage.TotalTokens,
+			}
+		}
+		items = append(items, entry)
+		lengths[candidate.Index] = UTF16Len(candidate.Text)
+	}
+	tctx.keywordFields = p.Meta.ConfigSchema.KeywordFields()
+	tctx.capabilities = p.Meta.RequiredCapabilities
+	callCtx := context.WithValue(ctx, transformContextKey{}, &tctx)
+	result, _, err := p.Engine.call(callCtx, callOptions{}, ChooseHook, nil, p.transformHookContext(&tctx), map[string]any{"candidates": items})
+	if err != nil {
+		failure.classify(err)
+		return ChooseResult{}, failure
+	}
+	decoded, reason := decodeChooseResult(result, lengths, p.Meta)
+	if reason != "" {
+		failure.Class, failure.reason = TransformErrorResult, reason
+		return ChooseResult{}, failure
+	}
+	return decoded, nil
+}
+
+// decodeChooseResult checks a choose hook result: {pick, mask?, findings?,
+// notice?, state?} or {action: "retry", ...}. A pick must name one of the
+// candidates; an invalid one is an invalid result, which the host treats as
+// pick 0.
+func decodeChooseResult(result any, lengths map[int]int, meta Meta) (ChooseResult, string) {
+	object, ok := result.(map[string]any)
+	if !ok {
+		return ChooseResult{}, "the result must be an object"
+	}
+	decoded := ChooseResult{}
+	notice, findings, reason := decodeNoticeAndFindings(object)
+	decoded.Notice, decoded.Findings = notice, findings
+	if reason != "" {
+		return ChooseResult{}, reason
+	}
+	if action, present := object["action"]; present && action != nil {
+		if action != "retry" {
+			return ChooseResult{}, `action must be "retry" or absent`
+		}
+		if !meta.HasCapability(CapabilityRequestRetry) {
+			return ChooseResult{}, "retry requires request-retry@1"
+		}
+		base := []string{"action", "findings", "notice"}
+		if meta.HasCapability(CapabilityRequestState) {
+			base = append(base, "state")
+		}
+		if err := allowMembers(object, "", append(base, "code", "message", "patch", "set", "model", "channel")...); err != nil {
+			return ChooseResult{}, err.Error()
+		}
+		retry, reason := decodeReplyRetry(object)
+		if reason != "" {
+			return ChooseResult{}, reason
+		}
+		decoded.Retry = retry
+	} else {
+		base := []string{"pick", "findings", "notice"}
+		if meta.HasCapability(CapabilityRequestState) {
+			base = append(base, "state")
+		}
+		if err := allowMembers(object, "", append(base, "mask")...); err != nil {
+			return ChooseResult{}, err.Error()
+		}
+		pick, isInteger := integerValue(object["pick"])
+		if !isInteger || pick < 0 || int(pick) >= len(lengths) {
+			return ChooseResult{}, "pick must be the index of a candidate"
+		}
+		decoded.Pick = int(pick)
+		if object["mask"] != nil {
+			masks, reason := decodeReplyMasks(object["mask"], lengths)
+			if reason != "" {
+				return ChooseResult{}, reason
+			}
+			decoded.Masks = masks
+		}
+	}
+	if meta.HasCapability(CapabilityRequestState) {
+		state, present, reason := decodeResultState(object)
+		if reason != "" {
+			return ChooseResult{}, reason
+		}
+		if present {
+			decoded.State = state
+		}
 	}
 	return decoded, ""
 }

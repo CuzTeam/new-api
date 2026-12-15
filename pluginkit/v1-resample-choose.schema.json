@@ -1,0 +1,613 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://new-api.example/plugin/v1-resample-choose.schema.json",
+  "title": "Request plugin capability resample-choose@1",
+  "description": "Additive apiVersion 1 contract of the resample-choose@1 capability of the request processing part: the reply action resample and the choose hook. The base manifest schema v1.schema.json is unchanged; this schema describes the additions only, not a plugin manifest. A plugin that returns resample or exports choose must list \"resample-choose@1\" in meta.requiredCapabilities.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "requiredCapabilities"
+  ],
+  "properties": {
+    "capability": {
+      "const": "resample-choose@1"
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "contains": {
+        "const": "resample-choose@1"
+      },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+@[0-9]+$"
+      },
+      "description": "The token the plugin must list in meta.requiredCapabilities. The host rejects unknown, duplicate and unsupported tokens at load, older hosts reject the new tokens, and a plugin without the declaration gets an invalid result for the new actions and members."
+    },
+    "replyResample": {
+      "$ref": "#/$defs/replyResultResample"
+    },
+    "choose": {
+      "$ref": "#/$defs/chooseHook"
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtime"
+    },
+    "limits": {
+      "$ref": "#/$defs/limits"
+    }
+  },
+  "$defs": {
+    "jsonValue": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      ]
+    },
+    "jsonPatchOp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "add",
+                "replace",
+                "test"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            },
+            "value": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path"
+          ],
+          "properties": {
+            "op": {
+              "const": "remove"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path",
+            "from"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "move",
+                "copy"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        }
+      ],
+      "description": "One RFC 6902 operation, with the rules of an outbound json.patch. A move or copy names from; add, replace and test name value. A patch must leave stream, model and the billing members as they are and a value must not hold a \"[media:N]\" string."
+    },
+    "retryOverrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "top_p": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "reasoning_effort": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      },
+      "description": "Request parameter overrides for the next attempt. max_tokens is written as the protocol's max_tokens or max_completion_tokens. The host applies a retry's patch, then set, then the channel's parameter override."
+    },
+    "transformFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "count"
+      ],
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "transformNotice": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "object",
+          "required": [
+            "en"
+          ],
+          "maxProperties": 8,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      ]
+    },
+    "transformRetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "remaining",
+        "elapsedMs",
+        "codes"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]{1,64}$"
+          }
+        }
+      },
+      "description": "The read-only ctx.retry of a plugin declaring request-retry@1. index counts completed retries (0 on the first attempt); remaining is the retry budget left; elapsedMs is since the request started; codes is shared by the whole client request, across instances."
+    },
+    "replyResultRetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "code"
+      ],
+      "properties": {
+        "action": {
+          "const": "retry"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]{1,64}$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "patch": {
+          "type": "array",
+          "maxItems": 512,
+          "items": {
+            "$ref": "#/$defs/jsonPatchOp"
+          }
+        },
+        "set": {
+          "$ref": "#/$defs/retryOverrides"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "channel": {
+          "enum": [
+            "same",
+            "next"
+          ],
+          "default": "same"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/transformFinding"
+          }
+        },
+        "notice": {
+          "$ref": "#/$defs/transformNotice"
+        },
+        "state": {
+          "$ref": "#/$defs/jsonValue",
+          "description": "request-state@1 only: replaces this instance's state whole; null clears it. Requires request-state@1."
+        }
+      },
+      "description": "The retry result of reply under request-retry@1. Valid only before the host released any byte, as hold is; after a release the host handles it as continue and records retry_denied_released. It is also ignored as continue when the retry budget or window is used up, recorded as retry_exhausted. patch applies to the next attempt's body after ingress and the earlier retries' patches, and model must be in the instance models (when configured) and plugin scope. The result also carries findings, notice and, under request-state@1, state."
+    },
+    "replyResultResample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "samples"
+      ],
+      "properties": {
+        "action": {
+          "const": "resample"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4
+        },
+        "set": {
+          "$ref": "#/$defs/retryOverrides"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/transformFinding"
+          }
+        },
+        "notice": {
+          "$ref": "#/$defs/transformNotice"
+        },
+        "state": {
+          "$ref": "#/$defs/jsonValue",
+          "description": "request-state@1 only."
+        }
+      },
+      "description": "The resample result of reply under resample-choose@1. Valid only for a non-stream answer; a stream gets an invalid result. Streaming resample is not supported in v1. samples is 2 to 4 and at most REQUEST_PLUGIN_RESAMPLE_MAX (4 by default). The host runs that many attempts of the same request with set applied, buffers all of them, releases no byte, and counts each sample as one retry against the request's retry budget. Failed samples are not candidates; when all fail the host follows its usual error path."
+    },
+    "transformUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "totalTokens"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "Token counts of a resampled answer; the same shape reply-usage@1 gives res.usage."
+    },
+    "chooseCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "text"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "finishReason": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/transformUsage"
+        }
+      },
+      "description": "One successful sample. index numbers the successful candidates from 0 in order; finishReason and usage are supplied whenever the sample has them, without requiring reply-usage@1."
+    },
+    "chooseContext": {
+      "type": "object",
+      "required": [
+        "stage"
+      ],
+      "properties": {
+        "stage": {
+          "const": "reply"
+        },
+        "retry": {
+          "$ref": "#/$defs/transformRetry",
+          "description": "request-retry@1 only, when declared."
+        },
+        "state": {
+          "$ref": "#/$defs/stateContext",
+          "description": "request-state@1 only, when declared."
+        }
+      },
+      "description": "The ctx of choose: ctx.stage is \"reply\". ctx.retry and ctx.state are present when the plugin also declares request-retry@1 or request-state@1. The rest of ctx is the reply context."
+    },
+    "choosePick": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pick"
+      ],
+      "properties": {
+        "pick": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mask": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "start",
+              "end"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "category": {
+                "type": "string",
+                "maxLength": 256
+              }
+            }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/transformFinding"
+          }
+        },
+        "notice": {
+          "$ref": "#/$defs/transformNotice"
+        },
+        "state": {
+          "$ref": "#/$defs/jsonValue",
+          "description": "request-state@1 only."
+        }
+      },
+      "description": "The pick form of ChooseResult. pick names a candidate by its index; a pick that names no candidate, another invalid result or a throw makes the host choose candidate 0 and record the failure. mask names the chosen candidate's index and a UTF-16 span of that candidate's text, 0 <= start < end <= text.length; the chosen text then takes the usual reply mask rules. At most 1024 masks."
+    },
+    "chooseResult": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/choosePick"
+        },
+        {
+          "$ref": "#/$defs/replyResultRetry"
+        }
+      ],
+      "description": "A choose result: {pick, mask?, findings?, notice?, state?} or the retry form of request-retry@1, which also needs request-retry@1 declared."
+    },
+    "chooseHook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "res",
+        "result"
+      ],
+      "properties": {
+        "ctx": {
+          "$ref": "#/$defs/chooseContext"
+        },
+        "res": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "candidates"
+          ],
+          "properties": {
+            "candidates": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/chooseCandidate"
+              }
+            }
+          }
+        },
+        "result": {
+          "$ref": "#/$defs/chooseResult"
+        }
+      },
+      "description": "The choose hook: choose(ctx, res) returns a ChooseResult. The host calls it once, synchronously, after every sample finished. ctx.stage is \"reply\"; ctx.retry and ctx.state are present when declared. choose may call utils.relay.complete."
+    },
+    "stateContext": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/jsonValue"
+      },
+      "description": "ctx.state when request-state@1 is also declared."
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "samples": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requested",
+            "ok"
+          ],
+          "properties": {
+            "requested": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ok": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "chosen": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The chosen candidate's 0-based index; omitted or null when none was chosen."
+            }
+          }
+        }
+      },
+      "description": "The resample-choose@1 field of other.request_plugin_runtime. requested is the samples value of the resample action and ok the number of successful candidates."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "samples",
+        "resampleMax",
+        "retryBudgetPerSample"
+      ],
+      "properties": {
+        "samples": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum",
+            "maximum"
+          ],
+          "properties": {
+            "minimum": {
+              "const": 2
+            },
+            "maximum": {
+              "const": 4
+            }
+          }
+        },
+        "resampleMax": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "env",
+            "default"
+          ],
+          "properties": {
+            "env": {
+              "const": "REQUEST_PLUGIN_RESAMPLE_MAX"
+            },
+            "default": {
+              "const": 4
+            }
+          }
+        },
+        "retryBudgetPerSample": {
+          "const": 1
+        }
+      },
+      "description": "Host-enforced limits of resample-choose@1. samples is 2 to 4 and no more than REQUEST_PLUGIN_RESAMPLE_MAX (4 by default); each sample counts as one retry against the request's retry budget. Streaming resample is not supported in v1."
+    }
+  }
+}

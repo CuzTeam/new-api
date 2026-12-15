@@ -64,7 +64,12 @@ func injectGlobals(runtime *moejs.Runtime, identity func() string, now func() ti
 	if err != nil {
 		return err
 	}
+	relayTools, err := relayNamespace(runtime, currentCall)
+	if err != nil {
+		return err
+	}
 	utils, err := namespaceObject(r, map[string]moejs.Value{
+		"relay": relayTools,
 		"fetch": runtime.Function("fetch", 1, func(r *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 			call := currentCall()
 			if call == nil {
