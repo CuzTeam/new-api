@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://new-api.example/plugin/v1-relay-complete.schema.json",
+  "title": "Request plugin capability relay-complete@1",
+  "description": "Additive apiVersion 1 contract of the relay-complete@1 capability of the request processing part: utils.relay.complete, one internal model call for the current request. The base manifest schema v1.schema.json is unchanged; this schema describes the additions only, not a plugin manifest. A plugin that calls utils.relay.complete must list \"relay-complete@1\" in meta.requiredCapabilities.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "requiredCapabilities"
+  ],
+  "properties": {
+    "capability": {
+      "const": "relay-complete@1"
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "contains": {
+        "const": "relay-complete@1"
+      },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+@[0-9]+$"
+      },
+      "description": "The token the plugin must list in meta.requiredCapabilities. The host rejects unknown, duplicate and unsupported tokens at load, older hosts reject the new tokens, and a plugin without the declaration gets an invalid result for the new actions and members."
+    },
+    "request": {
+      "$ref": "#/$defs/relayCompleteRequest"
+    },
+    "response": {
+      "$ref": "#/$defs/relayCompleteResponse"
+    },
+    "hooks": {
+      "const": [
+        "ingress",
+        "reply",
+        "choose"
+      ],
+      "description": "The hooks utils.relay.complete is available in. In request, outbound, egress and report it throws; it also throws without the declaration, when REQUEST_PLUGIN_RELAY_COMPLETE_ENABLED is off (on by default) and on a host without a relay call."
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtime"
+    },
+    "limits": {
+      "$ref": "#/$defs/limits"
+    }
+  },
+  "$defs": {
+    "relayMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "content"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "system",
+            "user",
+            "assistant"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 1048576
+        }
+      }
+    },
+    "relayCompleteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "messages"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 512,
+          "items": {
+            "$ref": "#/$defs/relayMessage"
+          }
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096,
+          "default": 512
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "purpose": {
+          "enum": [
+            "rewrite",
+            "judge",
+            "other"
+          ]
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15000,
+          "default": 15000
+        }
+      },
+      "description": "The request of utils.relay.complete under relay-complete@1. Other members are refused. model must be in the instance models and plugin scope and accessible to the current token and group. Total message content is at most 8,388,608 characters. purpose is for logs and statistics only."
+    },
+    "relayCompleteUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputTokens",
+        "outputTokens"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "The input and output token counts of a relay-complete@1 call."
+    },
+    "relayCompleteResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "model",
+        "usage"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "finishReason": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/$defs/relayCompleteUsage"
+        }
+      },
+      "description": "The answer of utils.relay.complete. finishReason is absent when the host has none."
+    },
+    "relayCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "inputTokens",
+        "outputTokens",
+        "durationMs",
+        "status"
+      ],
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string",
+          "description": "The request's purpose; absent when the call gave none."
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "error"
+          ]
+        }
+      },
+      "description": "One call in other.request_plugin_runtime.relay_calls. purpose is the request's purpose, empty when it gave none."
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "relay_calls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relayCall"
+          }
+        }
+      },
+      "description": "The relay-complete@1 field of other.request_plugin_runtime. Each call's charge is a child record of the request on the same token and user."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callsPerRequest",
+        "totalTokens",
+        "totalMs",
+        "callMs",
+        "maxTokens",
+        "timeoutMs",
+        "enabledEnv"
+      ],
+      "properties": {
+        "callsPerRequest": {
+          "const": 4
+        },
+        "totalTokens": {
+          "const": 8192
+        },
+        "totalMs": {
+          "const": 30000
+        },
+        "callMs": {
+          "const": 15000
+        },
+        "maxTokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "default",
+            "maximum"
+          ],
+          "properties": {
+            "default": {
+              "const": 512
+            },
+            "maximum": {
+              "const": 4096
+            }
+          }
+        },
+        "timeoutMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "default",
+            "maximum"
+          ],
+          "properties": {
+            "default": {
+              "const": 15000
+            },
+            "maximum": {
+              "const": 15000
+            }
+          }
+        },
+        "enabledEnv": {
+          "const": "REQUEST_PLUGIN_RELAY_COMPLETE_ENABLED"
+        }
+      },
+      "description": "Host-enforced budgets of relay-complete@1, cumulative for the client request, and its enable switch (on by default). The call is synchronous as utils.fetch is and does not hold the JavaScript execution slot. The internal call runs no request processing plugins (recursion depth 1), uses the current token and user under their quota and group model access, and exposes neither channel credentials, a channel base URL nor the raw upstream response. A refusal throws an Error naming only the host-side reason."
+    }
+  }
+}

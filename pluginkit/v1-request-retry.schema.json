@@ -1,0 +1,422 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://new-api.example/plugin/v1-request-retry.schema.json",
+  "title": "Request plugin capability request-retry@1",
+  "description": "Additive apiVersion 1 contract of the request-retry@1 capability of the request processing part: the reply action retry and ctx.retry. The base manifest schema v1.schema.json is unchanged; this schema describes the additions only, not a plugin manifest. A plugin that returns retry or reads ctx.retry must list \"request-retry@1\" in meta.requiredCapabilities.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "requiredCapabilities"
+  ],
+  "properties": {
+    "capability": {
+      "const": "request-retry@1"
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "contains": {
+        "const": "request-retry@1"
+      },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+@[0-9]+$"
+      },
+      "description": "The token the plugin must list in meta.requiredCapabilities. The host rejects unknown, duplicate and unsupported tokens at load, older hosts reject the new tokens, and a plugin without the declaration gets an invalid result for the new actions and members."
+    },
+    "replyRetry": {
+      "$ref": "#/$defs/replyResultRetry"
+    },
+    "retryContext": {
+      "$ref": "#/$defs/transformRetry"
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtime"
+    },
+    "limits": {
+      "$ref": "#/$defs/limits"
+    }
+  },
+  "$defs": {
+    "jsonValue": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      ]
+    },
+    "jsonPatchOp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "add",
+                "replace",
+                "test"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            },
+            "value": {
+              "$ref": "#/$defs/jsonValue"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path"
+          ],
+          "properties": {
+            "op": {
+              "const": "remove"
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "path",
+            "from"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "move",
+                "copy"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "pattern": "^/"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          }
+        }
+      ],
+      "description": "One RFC 6902 operation, with the rules of an outbound json.patch. A move or copy names from; add, replace and test name value. A patch must leave stream, model and the billing members as they are and a value must not hold a \"[media:N]\" string."
+    },
+    "retryOverrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "top_p": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "reasoning_effort": {
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      },
+      "description": "Request parameter overrides for the next attempt. max_tokens is written as the protocol's max_tokens or max_completion_tokens. The host applies a retry's patch, then set, then the channel's parameter override."
+    },
+    "transformFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "count"
+      ],
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "transformNotice": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "object",
+          "required": [
+            "en"
+          ],
+          "maxProperties": 8,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      ]
+    },
+    "replyResultRetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "code"
+      ],
+      "properties": {
+        "action": {
+          "const": "retry"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]{1,64}$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "patch": {
+          "type": "array",
+          "maxItems": 512,
+          "items": {
+            "$ref": "#/$defs/jsonPatchOp"
+          }
+        },
+        "set": {
+          "$ref": "#/$defs/retryOverrides"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "channel": {
+          "enum": [
+            "same",
+            "next"
+          ],
+          "default": "same"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/transformFinding"
+          }
+        },
+        "notice": {
+          "$ref": "#/$defs/transformNotice"
+        },
+        "state": {
+          "$ref": "#/$defs/jsonValue",
+          "description": "request-state@1 only: replaces this instance's state whole; null clears it. Requires request-state@1."
+        }
+      },
+      "description": "The retry result of reply under request-retry@1. Valid only before the host released any byte, as hold is; after a release the host handles it as continue and records retry_denied_released. It is also ignored as continue when the retry budget or window is used up, recorded as retry_exhausted. patch applies to the next attempt's body after ingress and the earlier retries' patches, and model must be in the instance models (when configured) and plugin scope. The result also carries findings, notice and, under request-state@1, state."
+    },
+    "transformRetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "remaining",
+        "elapsedMs",
+        "codes"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]{1,64}$"
+          }
+        }
+      },
+      "description": "The read-only ctx.retry of a plugin declaring request-retry@1. index counts completed retries (0 on the first attempt); remaining is the retry budget left; elapsedMs is since the request started; codes is shared by the whole client request, across instances."
+    },
+    "retryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instance",
+        "code",
+        "attempt",
+        "durationMs"
+      ],
+      "properties": {
+        "instance": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]{1,64}$"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "description": "One retry in other.request_plugin_runtime.retries. instance is the reply instance, code its retry code, attempt the attempt index of the reply hook that asked for the retry, durationMs the duration of that hook call."
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retryEntry"
+          }
+        },
+        "retry_denied_released": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retry_exhausted": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "description": "The request-retry@1 fields of other.request_plugin_runtime. retry_denied_released and retry_exhausted are counts of the retries the host ignored because bytes had already been released or the retry budget or window was used up."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "patchOps",
+        "messageCharacters",
+        "retryMax",
+        "retryWindowMs"
+      ],
+      "properties": {
+        "patchOps": {
+          "const": 512
+        },
+        "messageCharacters": {
+          "const": 256
+        },
+        "retryMax": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "env",
+            "default",
+            "maximum"
+          ],
+          "properties": {
+            "env": {
+              "const": "REQUEST_PLUGIN_RETRY_MAX"
+            },
+            "default": {
+              "const": 5
+            },
+            "maximum": {
+              "const": 20
+            }
+          }
+        },
+        "retryWindowMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "env",
+            "default",
+            "maximum"
+          ],
+          "properties": {
+            "env": {
+              "const": "REQUEST_PLUGIN_RETRY_WINDOW_MS"
+            },
+            "default": {
+              "const": 120000
+            },
+            "maximum": {
+              "const": 600000
+            }
+          }
+        }
+      },
+      "description": "Host-enforced limits of request-retry@1. The retry budget counts across the instances and samples of a client request. There is no separate retry hook; reply builds its retry itself."
+    }
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://new-api.example/plugin/v1-request-state.schema.json",
+  "title": "Request plugin capability request-state@1",
+  "description": "Additive apiVersion 1 contract of the request-state@1 capability of the request processing part: ctx.state and the state result member. The base manifest schema v1.schema.json is unchanged; this schema describes the additions only, not a plugin manifest. A plugin that reads ctx.state or sets state must list \"request-state@1\" in meta.requiredCapabilities.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capability",
+    "requiredCapabilities"
+  ],
+  "properties": {
+    "capability": {
+      "const": "request-state@1"
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "contains": {
+        "const": "request-state@1"
+      },
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+@[0-9]+$"
+      },
+      "description": "The token the plugin must list in meta.requiredCapabilities. The host rejects unknown, duplicate and unsupported tokens at load, older hosts reject the new tokens, and a plugin without the declaration gets an invalid result for the new actions and members."
+    },
+    "stateContext": {
+      "$ref": "#/$defs/stateContext"
+    },
+    "stateResult": {
+      "$ref": "#/$defs/stateResult"
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtime"
+    },
+    "limits": {
+      "$ref": "#/$defs/limits"
+    }
+  },
+  "$defs": {
+    "jsonValue": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      ]
+    },
+    "stateContext": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/jsonValue"
+      },
+      "description": "The read-only ctx.state of a plugin declaring request-state@1. It is scoped to (requestId, instanceId) and is empty at the start. Later hooks of the same request, reply, choose and later attempts included, see what the previous hook left; another instance or request never sees it, and it is not persisted."
+    },
+    "stateResult": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/jsonValue"
+        }
+      },
+      "description": "The state member any successful stage, reply or choose result may carry under request-state@1 (a pass result takes state as its one additive member). Omitted keeps this instance's state, null clears it, and any other JSON value replaces it whole. A report return value is ignored and cannot write state."
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stateBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The sum of the serialized bytes of the stored per-instance states at the end of the request."
+        }
+      },
+      "description": "The request-state@1 field of other.request_plugin_runtime."
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bytes",
+        "depth",
+        "nodes"
+      ],
+      "properties": {
+        "bytes": {
+          "const": 16384
+        },
+        "depth": {
+          "const": 32
+        },
+        "nodes": {
+          "const": 32768
+        }
+      },
+      "description": "A state value follows json.clone's normalization and node rules, with a serialized size of at most 16 KiB, 32 levels below the root and 32,768 nodes. A value over a limit or not serializable (undefined, a function, a cycle or a BigInt) is an invalid result. A dry run may pass state as an input."
+    }
+  }
+}
