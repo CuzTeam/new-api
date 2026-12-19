@@ -42,6 +42,22 @@ import { useAuthStore } from '@/stores/auth-store'
  * Signed out, the account slot is a filled "Sign in" followed by an outlined
  * "Sign up"; the latter is hidden wherever registration is closed.
  */
+function HeaderNotifications() {
+  const notifications = useNotifications()
+  return (
+    <NotificationPopover
+      open={notifications.popoverOpen}
+      onOpenChange={notifications.setPopoverOpen}
+      unreadCount={notifications.unreadCount}
+      activeTab={notifications.activeTab}
+      onTabChange={notifications.setActiveTab}
+      notice={notifications.notice}
+      announcements={notifications.announcements}
+      loading={notifications.loading}
+    />
+  )
+}
+
 type HeaderActionsProps = {
   /** Search entry. Requires a surrounding SearchProvider. */
   showSearch?: boolean
@@ -56,7 +72,6 @@ export function HeaderActions(props: HeaderActionsProps) {
   const { t } = useTranslation()
   const user = useAuthStore((s) => s.auth.user)
   const { loading } = useSystemConfig()
-  const notifications = useNotifications()
   const { status } = useStatus()
   // Fail closed while the registration status is unavailable: only show
   // Sign up once the status request has resolved with registration open.
@@ -99,18 +114,7 @@ export function HeaderActions(props: HeaderActionsProps) {
   return (
     <div className='flex items-center gap-1 sm:gap-2'>
       {props.showSearch && <Search />}
-      {props.showNotifications && (
-        <NotificationPopover
-          open={notifications.popoverOpen}
-          onOpenChange={notifications.setPopoverOpen}
-          unreadCount={notifications.unreadCount}
-          activeTab={notifications.activeTab}
-          onTabChange={notifications.setActiveTab}
-          notice={notifications.notice}
-          announcements={notifications.announcements}
-          loading={notifications.loading}
-        />
-      )}
+      {props.showNotifications && <HeaderNotifications />}
       {props.showLanguageSwitcher && <LanguageSwitcher />}
       {props.showThemeSwitch && <ThemeSwitch />}
       {authEntry}
