@@ -259,6 +259,16 @@ func newSecurityMailbox(t *testing.T) *securityMailbox {
 	previousServer, previousPort := common.SMTPServer, common.SMTPPort
 	previousAccount, previousFrom, previousToken := common.SMTPAccount, common.SMTPFrom, common.SMTPToken
 	previousSSL, previousTLS := common.SMTPSSLEnabled, common.SMTPStartTLSEnabled
+	common.OptionMapRWMutex.Lock()
+	previousOptions := common.OptionMap
+	options := make(map[string]string, len(previousOptions)+1)
+	for key, value := range previousOptions {
+		options[key] = value
+	}
+	// These tests inspect the HTML body, so opt into an HTML theme explicitly.
+	options["EmailTheme"] = common.EmailThemeBarebone
+	common.OptionMap = options
+	common.OptionMapRWMutex.Unlock()
 	common.SMTPServer, common.SMTPPort = "127.0.0.1", listener.Addr().(*net.TCPAddr).Port
 	common.SMTPAccount, common.SMTPFrom, common.SMTPToken = "", "sender@example.com", ""
 	common.SMTPSSLEnabled, common.SMTPStartTLSEnabled = false, false
@@ -279,6 +289,9 @@ func newSecurityMailbox(t *testing.T) *securityMailbox {
 		common.SMTPServer, common.SMTPPort = previousServer, previousPort
 		common.SMTPAccount, common.SMTPFrom, common.SMTPToken = previousAccount, previousFrom, previousToken
 		common.SMTPSSLEnabled, common.SMTPStartTLSEnabled = previousSSL, previousTLS
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
 	})
 	return mailbox
 }

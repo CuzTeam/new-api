@@ -28,6 +28,7 @@ const defaultSiteSettings: SiteSettings = {
   Notice: '',
   SystemName: 'New API',
   Logo: '',
+  EmailTheme: 'plain',
   Footer: '',
   About: '',
   HomePageContent: '',

@@ -67,6 +67,7 @@ func InitOptionMap() {
 	common.OptionMap["EmailDomainWhitelist"] = strings.Join(common.EmailDomainWhitelist, ",")
 	common.OptionMap["SMTPServer"] = ""
 	common.OptionMap["EmailProvider"] = "smtp"
+	common.OptionMap["EmailTheme"] = common.DefaultEmailTheme
 	common.OptionMap["ResendApiKey"] = ""
 	common.OptionMap["ResendFrom"] = ""
 	common.OptionMap["SMTPFrom"] = ""
@@ -266,6 +267,9 @@ func validateOptionValue(key string, value string) error {
 		if settings["EmailProvider"] == "resend" {
 			return common.ValidateResendConfiguration(settings["ResendApiKey"], settings["ResendFrom"])
 		}
+	}
+	if key == "EmailTheme" && !common.IsValidEmailTheme(value) {
+		return common.NewMessage("Unsupported email theme")
 	}
 	if key == "ResendKeyConfigured" {
 		return common.NewMessage("Resend key configuration status is read-only")

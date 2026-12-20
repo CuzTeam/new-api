@@ -140,10 +140,30 @@ export type SystemTaskFilters = {
   offset?: number
 }
 
+export type EmailThemeId =
+  | 'plain'
+  | 'barebone'
+  | 'matte'
+  | 'protocol'
+  | 'studio'
+
+export type EmailThemePreview = {
+  theme: EmailThemeId
+  format: 'html' | 'text'
+  content: string
+}
+
+export type EmailThemePreviewResponse = {
+  success: boolean
+  message: string
+  data: EmailThemePreview
+}
+
 export type SiteSettings = {
   Notice: string
   SystemName: string
   Logo: string
+  EmailTheme: string
   Footer: string
   About: string
   HomePageContent: string

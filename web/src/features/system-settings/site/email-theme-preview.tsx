@@ -1,0 +1,96 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+
+import { ErrorState } from '@/components/error-state'
+import { LoadingState } from '@/components/loading-state'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
+
+import { getEmailThemePreview } from '../api'
+import { SettingsCard } from '../components/settings-card'
+import type { EmailThemeId } from '../types'
+
+type EmailThemePreviewProps = {
+  theme: EmailThemeId
+}
+
+export function EmailThemePreview(props: EmailThemePreviewProps) {
+  const { t } = useTranslation()
+  const previewQuery = useQuery({
+    queryKey: ['email-theme-preview', props.theme],
+    queryFn: async () => {
+      const response = requireServerSuccess(
+        await getEmailThemePreview(props.theme)
+      )
+      if (!response.data) {
+        throw createServerError(response, t('Failed to load email preview'))
+      }
+      return response.data
+    },
+    retry: false,
+    meta: { errorToast: false },
+  })
+
+  let content: React.ReactNode
+  if (previewQuery.isPending) {
+    content = (
+      <LoadingState message={t('Loading preview...')} className='min-h-60' />
+    )
+  } else if (previewQuery.isError) {
+    content = (
+      <ErrorState
+        title={t('Failed to load email preview')}
+        onRetry={() => void previewQuery.refetch()}
+        className='min-h-60'
+      />
+    )
+  } else if (previewQuery.data.format === 'html') {
+    content = (
+      <iframe
+        title={t('Email preview')}
+        srcDoc={previewQuery.data.content}
+        sandbox=''
+        className='h-[480px] w-full rounded-lg border bg-white'
+      />
+    )
+  } else {
+    content = (
+      <pre
+        aria-label={t('Email preview')}
+        className='bg-muted/20 max-h-[480px] overflow-auto rounded-lg border p-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap'
+      >
+        {previewQuery.data.content}
+      </pre>
+    )
+  }
+
+  return (
+    <SettingsCard
+      title={t('Preview')}
+      description={t('Sample verification email')}
+      className='shadow-none'
+    >
+      {content}
+    </SettingsCard>
+  )
+}
