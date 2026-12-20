@@ -217,7 +217,9 @@ func emailCopyItem(items []EmailCopyItem, index int) EmailCopyItem {
 	return items[index]
 }
 
-func emailAsset(relative string) string {
+// EmailTemplateAssetURL resolves a decorative template asset path against the
+// react.email gallery static root.
+func EmailTemplateAssetURL(relative string) string {
 	return emailAssetBaseURL + relative
 }
 

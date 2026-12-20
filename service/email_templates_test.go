@@ -564,3 +564,330 @@ func TestSubscriptionUpdateEmailTriggers(t *testing.T) {
 		assert.EqualValues(t, 100, updated.AmountUsed)
 	})
 }
+
+func setEmailBuilderOptionsForTest(t *testing.T, theme, customizations string) {
+	t.Helper()
+	common.OptionMapRWMutex.Lock()
+	previousOptions := common.OptionMap
+	options := maps.Clone(previousOptions)
+	if options == nil {
+		options = make(map[string]string)
+	}
+	options["EmailTheme"] = theme
+	options[common.EmailTemplateCustomizationsOptionKey] = customizations
+	common.OptionMap = options
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+}
+
+func TestEmailTemplateCustomizationSchema(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	setEmailBuilderOptionsForTest(t, common.EmailThemePlain, "")
+	kinds := []common.EmailTemplateKind{
+		common.EmailTemplateKindWelcome,
+		common.EmailTemplateKindActivation,
+		common.EmailTemplateKindPasswordReset,
+		common.EmailTemplateKindSubscriptionConfirmation,
+		common.EmailTemplateKindSubscriptionUpdate,
+	}
+	expectedImages := map[string]map[common.EmailTemplateKind][]string{
+		common.EmailThemePlain: {},
+		common.EmailThemeBarebone: {
+			common.EmailTemplateKindWelcome:                  {"logo", "cover"},
+			common.EmailTemplateKindActivation:               {"logo"},
+			common.EmailTemplateKindPasswordReset:            {"logo"},
+			common.EmailTemplateKindSubscriptionConfirmation: {"logo"},
+			common.EmailTemplateKindSubscriptionUpdate:       {"logo"},
+		},
+		common.EmailThemeMatte: {
+			common.EmailTemplateKindWelcome:                  {"top", "bottom", "arrow"},
+			common.EmailTemplateKindActivation:               {"logo"},
+			common.EmailTemplateKindPasswordReset:            {"logo"},
+			common.EmailTemplateKindSubscriptionConfirmation: {"logo"},
+			common.EmailTemplateKindSubscriptionUpdate:       {"logo"},
+		},
+		common.EmailThemeProtocol: {
+			common.EmailTemplateKindWelcome:                  {"logo", "dither"},
+			common.EmailTemplateKindActivation:               {"logo", "dither"},
+			common.EmailTemplateKindPasswordReset:            {"logo"},
+			common.EmailTemplateKindSubscriptionConfirmation: {"logo", "dither"},
+			common.EmailTemplateKindSubscriptionUpdate:       {"logo"},
+		},
+		common.EmailThemeStudio: {
+			common.EmailTemplateKindWelcome:                  {"logo", "hero", "detail"},
+			common.EmailTemplateKindActivation:               {"logo"},
+			common.EmailTemplateKindPasswordReset:            {"logo"},
+			common.EmailTemplateKindSubscriptionConfirmation: {"logo"},
+			common.EmailTemplateKindSubscriptionUpdate:       {"logo"},
+		},
+	}
+	welcomePlain := []string{
+		i18n.MsgEmailWelcomeSubject, i18n.MsgEmailWelcomeEyebrow, i18n.MsgEmailWelcomeTitle,
+		i18n.MsgEmailWelcomeIntro, i18n.MsgEmailWelcomeGetStartedTitle,
+		i18n.MsgEmailWelcomeTip1Body, i18n.MsgEmailWelcomeTip2Body, i18n.MsgEmailWelcomeTip3Body, i18n.MsgEmailWelcomeTip4Body,
+		i18n.MsgEmailWelcomeFeaturesTitle,
+		i18n.MsgEmailWelcomeFeature1Title, i18n.MsgEmailWelcomeFeature1Body,
+		i18n.MsgEmailWelcomeFeature2Title, i18n.MsgEmailWelcomeFeature2Body,
+		i18n.MsgEmailWelcomeClosingTitle, i18n.MsgEmailWelcomeClosingBody,
+		i18n.MsgEmailWelcomeOpenLabel, i18n.MsgEmailWelcomeExploreLabel,
+	}
+	welcomeMatte := []string{
+		i18n.MsgEmailWelcomeSubject, i18n.MsgEmailWelcomeTitle, i18n.MsgEmailWelcomeIntro,
+		i18n.MsgEmailWelcomeIntroSecondary, i18n.MsgEmailWelcomeGetStartedTitle, i18n.MsgEmailWelcomeGetStartedBody,
+		i18n.MsgEmailWelcomeTryFirstLabel,
+		i18n.MsgEmailWelcomeTip1Title, i18n.MsgEmailWelcomeTip1Body,
+		i18n.MsgEmailWelcomeTip2Title, i18n.MsgEmailWelcomeTip2Body,
+		i18n.MsgEmailWelcomeTip3Title, i18n.MsgEmailWelcomeTip3Body, i18n.MsgEmailWelcomeOpenLabel,
+	}
+	welcomeProtocol := []string{
+		i18n.MsgEmailWelcomeSubject, i18n.MsgEmailWelcomeTitle, i18n.MsgEmailWelcomeIntro, i18n.MsgEmailWelcomeGetStartedTitle,
+		i18n.MsgEmailWelcomeTip1Title, i18n.MsgEmailWelcomeTip1Body, i18n.MsgEmailWelcomeTip1LinkLabel,
+		i18n.MsgEmailWelcomeTip2Title, i18n.MsgEmailWelcomeTip2Body, i18n.MsgEmailWelcomeTip2LinkLabel,
+		i18n.MsgEmailWelcomeHelpTitle, i18n.MsgEmailWelcomeHelpBody, i18n.MsgEmailWelcomeHelpLinkLabel,
+	}
+	welcomeStudio := []string{
+		i18n.MsgEmailWelcomeSubject, i18n.MsgEmailWelcomeTopBar, i18n.MsgEmailWelcomeTitle, i18n.MsgEmailWelcomeOpenLabel,
+		i18n.MsgEmailWelcomeTagline, i18n.MsgEmailWelcomeFeaturesTitle, i18n.MsgEmailWelcomeIntroSecondary,
+		i18n.MsgEmailWelcomeFeature1Body, i18n.MsgEmailWelcomeFeature2Body, i18n.MsgEmailWelcomeExploreLabel,
+	}
+	activationKeys := []string{
+		i18n.MsgEmailVerificationSubject, i18n.MsgEmailActivationHeading, i18n.MsgEmailVerificationGreeting,
+		i18n.MsgEmailVerificationCode, i18n.MsgEmailActivationAction, i18n.MsgEmailVerificationValidity,
+	}
+	resetKeys := []string{
+		i18n.MsgEmailPasswordResetSubject, i18n.MsgEmailPasswordResetHeading, i18n.MsgEmailPasswordResetGreeting,
+		i18n.MsgEmailPasswordResetLink, i18n.MsgEmailPasswordResetAction, i18n.MsgEmailPasswordResetLinkFallback,
+		i18n.MsgEmailPasswordResetValidity,
+	}
+	subscriptionLabels := []string{
+		i18n.MsgEmailSubscriptionPlanLabel, i18n.MsgEmailSubscriptionPriceLabel, i18n.MsgEmailSubscriptionDurationLabel,
+		i18n.MsgEmailSubscriptionValidUntilLabel, i18n.MsgEmailSubscriptionNextResetLabel,
+	}
+	subscriptionOnboarding := []string{
+		i18n.MsgEmailWelcomeGetStartedTitle,
+		i18n.MsgEmailWelcomeTip1Title, i18n.MsgEmailWelcomeTip1Body, i18n.MsgEmailWelcomeTip1LinkLabel,
+		i18n.MsgEmailWelcomeTip2Title, i18n.MsgEmailWelcomeTip2Body, i18n.MsgEmailWelcomeTip2LinkLabel,
+		i18n.MsgEmailWelcomeHelpTitle, i18n.MsgEmailWelcomeHelpBody, i18n.MsgEmailWelcomeHelpLinkLabel,
+	}
+	subscriptionDurations := []string{
+		i18n.MsgEmailSubscriptionDurationYear, i18n.MsgEmailSubscriptionDurationMonth, i18n.MsgEmailSubscriptionDurationDay,
+		i18n.MsgEmailSubscriptionDurationHour, i18n.MsgEmailSubscriptionDurationSeconds,
+	}
+
+	confirmationBase := []string{
+		i18n.MsgEmailSubscriptionConfirmationSubject, i18n.MsgEmailSubscriptionConfirmationHeading,
+		i18n.MsgEmailSubscriptionConfirmationGreeting, i18n.MsgEmailSubscriptionConfirmationActive,
+		i18n.MsgEmailSubscriptionConfirmationDetails,
+	}
+	updateBase := []string{
+		i18n.MsgEmailSubscriptionUpdateSubject, i18n.MsgEmailSubscriptionUpdateHeading,
+		i18n.MsgEmailSubscriptionUpdateGreeting, i18n.MsgEmailSubscriptionUpdateBody,
+		i18n.MsgEmailSubscriptionUpdateDetails,
+	}
+	subscriptionKeys := func(theme string, confirmation bool) []string {
+		base := updateBase
+		if confirmation {
+			base = confirmationBase
+		}
+		keys := append([]string{}, base...)
+		if theme == common.EmailThemeMatte || theme == common.EmailThemeStudio {
+			keys = append(keys, subscriptionLabels...)
+		}
+		if confirmation {
+			keys = append(keys, i18n.MsgEmailSubscriptionManageAction, i18n.MsgEmailSubscriptionConfirmationNote)
+			if theme == common.EmailThemeMatte || theme == common.EmailThemeProtocol {
+				keys = append(keys, subscriptionOnboarding...)
+			}
+		} else {
+			keys = append(keys, i18n.MsgEmailSubscriptionManageAction, i18n.MsgEmailSubscriptionUpdateNote)
+		}
+		return append(keys, subscriptionDurations...)
+	}
+	welcomeKeys := map[string][]string{
+		common.EmailThemePlain:    welcomePlain,
+		common.EmailThemeBarebone: welcomePlain,
+		common.EmailThemeMatte:    welcomeMatte,
+		common.EmailThemeProtocol: welcomeProtocol,
+		common.EmailThemeStudio:   welcomeStudio,
+	}
+	for _, theme := range []string{common.EmailThemePlain, common.EmailThemeBarebone, common.EmailThemeMatte, common.EmailThemeProtocol, common.EmailThemeStudio} {
+		for _, kind := range kinds {
+			t.Run(theme+"/"+string(kind), func(t *testing.T) {
+				response, err := BuildEmailThemeCustomizationResponse(theme, kind, "en", "https://example.com/system-logo.png")
+				require.NoError(t, err)
+				assert.Equal(t, theme, response.Theme)
+				assert.Equal(t, string(kind), response.Kind)
+				assert.Equal(t, "en", response.Lang)
+				imageKeys := make([]string, 0, len(response.Images))
+				for _, field := range response.Images {
+					imageKeys = append(imageKeys, field.Key)
+					assert.NotEmpty(t, field.Label)
+					assert.False(t, field.Overridden)
+				}
+				wantImages := expectedImages[theme][kind]
+				if wantImages == nil {
+					wantImages = []string{}
+				}
+				assert.Equal(t, wantImages, imageKeys)
+
+				textKeys := make([]string, 0, len(response.Texts))
+				for _, field := range response.Texts {
+					textKeys = append(textKeys, field.Key)
+					assert.NotEmpty(t, field.Label)
+					assert.False(t, field.Overridden)
+					raw, ok := i18n.Raw(i18n.LangEn, field.Key)
+					require.True(t, ok, field.Key)
+					assert.Equal(t, raw, field.Default)
+					assert.Equal(t, raw, field.Value)
+				}
+				var wantTexts []string
+				switch kind {
+				case common.EmailTemplateKindWelcome:
+					wantTexts = welcomeKeys[theme]
+				case common.EmailTemplateKindActivation:
+					wantTexts = activationKeys
+				case common.EmailTemplateKindPasswordReset:
+					wantTexts = resetKeys
+				case common.EmailTemplateKindSubscriptionConfirmation:
+					wantTexts = subscriptionKeys(theme, true)
+				case common.EmailTemplateKindSubscriptionUpdate:
+					wantTexts = subscriptionKeys(theme, false)
+				}
+				assert.Equal(t, wantTexts, textKeys)
+			})
+		}
+	}
+}
+
+func TestEmailTemplateCustomizationDefaultsAndOverrides(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	raw := `{"themes":{"protocol":{"welcome":{"images":{"logo":"https://cdn.example.com/logo.png","dither":"https://cdn.example.com/dither.png"},"text":{"en":{"email.welcome.title":"Custom {{.SystemName}}","email.welcome.intro":"Custom intro","email.welcome.features_title":"Hidden override"},"zh-CN":{"email.welcome.title":"自定义 {{.SystemName}}"}}}},"matte":{"welcome":{"text":{"en":{"email.welcome.features_title":"Hidden matte override"}}}},"studio":{"welcome":{"text":{"en":{"email.welcome.title":"Studio {{.SystemName}}"}}}}}}`
+	setEmailBuilderOptionsForTest(t, common.EmailThemeProtocol, raw)
+
+	response, err := BuildEmailThemeCustomizationResponse(common.EmailThemeProtocol, common.EmailTemplateKindWelcome, "en", "https://example.com/system-logo.png")
+	require.NoError(t, err)
+	require.Len(t, response.Images, 2)
+	assert.Equal(t, "logo", response.Images[0].Key)
+	assert.Equal(t, "https://example.com/system-logo.png", response.Images[0].Default)
+	assert.Equal(t, "https://cdn.example.com/logo.png", response.Images[0].Value)
+	assert.True(t, response.Images[0].Overridden)
+	assert.Equal(t, "dither", response.Images[1].Key)
+	assert.Equal(t, "https://demo.react.email/static/dither/dither-image-1.png", response.Images[1].Default)
+	assert.Equal(t, "https://cdn.example.com/dither.png", response.Images[1].Value)
+	assert.True(t, response.Images[1].Overridden)
+	fields := make(map[string]EmailTemplateTextField)
+	for _, field := range response.Texts {
+		fields[field.Key] = field
+	}
+	assert.Equal(t, "Custom {{.SystemName}}", fields[i18n.MsgEmailWelcomeTitle].Value)
+	assert.True(t, fields[i18n.MsgEmailWelcomeTitle].Overridden)
+	assert.Equal(t, "Welcome to {{.SystemName}}", fields[i18n.MsgEmailWelcomeTitle].Default)
+	assert.Equal(t, "Custom intro", fields[i18n.MsgEmailWelcomeIntro].Value)
+	assert.True(t, fields[i18n.MsgEmailWelcomeIntro].Multiline)
+	assert.False(t, fields[i18n.MsgEmailWelcomeSubject].Multiline)
+	assert.NotContains(t, fields, i18n.MsgEmailWelcomeFeaturesTitle)
+
+	zhResponse, err := BuildEmailThemeCustomizationResponse(common.EmailThemeProtocol, common.EmailTemplateKindWelcome, "zh-CN", "")
+	require.NoError(t, err)
+	zhFields := make(map[string]EmailTemplateTextField)
+	for _, field := range zhResponse.Texts {
+		zhFields[field.Key] = field
+	}
+	assert.Equal(t, "自定义 {{.SystemName}}", zhFields[i18n.MsgEmailWelcomeTitle].Value)
+	assert.Equal(t, "欢迎使用{{.SystemName}}", zhFields[i18n.MsgEmailWelcomeTitle].Default)
+	assert.False(t, zhFields[i18n.MsgEmailWelcomeIntro].Overridden)
+}
+
+func TestEmailTemplateBuildersApplyOverrides(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	raw := `{
+		"themes": {
+			"protocol": {
+				"welcome": {"text": {"en": {
+					"email.welcome.title": "Custom {{.SystemName}}",
+					"email.welcome.intro": "Custom intro",
+					"email.welcome.features_title": "Hidden override"
+				}, "zh-CN": {"email.welcome.title": "自定义 {{.SystemName}}"}}},
+				"activation": {"text": {"en": {"email.verification.greeting": "Activate {{.SystemName}}"}}},
+				"subscription_confirmation": {"text": {"en": {
+					"email.subscription_confirmation.details": "Plan {{.Plan}} costs {{.Price}}",
+					"email.subscription.duration_month": "Custom {{.Count}} months",
+					"email.welcome.get_started_title": "Onboarding {{.SystemName}}"
+				}}},
+				"subscription_update": {"text": {"en": {"email.subscription.duration_month": "Updated {{.Count}} months"}}}
+			},
+			"plain": {"welcome": {"text": {"en": {"email.welcome.title": "Plain {{.SystemName}}"}}}}
+		}
+	}`
+	setEmailBuilderOptionsForTest(t, common.EmailThemeProtocol, raw)
+
+	data := BuildWelcomeEmailData("en", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, common.EmailTemplateKindWelcome, data.Kind)
+	assert.Equal(t, "Welcome to New API", data.Subject)
+	assert.Equal(t, "Custom New API", data.Heading)
+	assert.Equal(t, "Custom New API", data.Welcome.Title)
+	assert.Equal(t, "Custom intro", data.Welcome.Intro)
+	assert.Equal(t, "Built for an API gateway", data.Welcome.FeaturesTitle, "non-visible overrides must be ignored")
+
+	zhData := BuildWelcomeEmailData("zh-CN", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, "自定义 New API", zhData.Welcome.Title)
+	assert.Contains(t, zhData.Welcome.Intro, "New API", "unedited language keeps built-in copy")
+
+	webCodeData := BuildWelcomeEmailData("zhCN", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, "自定义 New API", webCodeData.Welcome.Title)
+
+	preview := BuildEmailThemePreviewData(common.EmailThemeProtocol, common.EmailTemplateKindWelcome, "en", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, "Custom New API", preview.Heading)
+	assert.Equal(t, "Custom intro", preview.Welcome.Intro)
+
+	activation := BuildActivationEmailData("en", "New API", "https://gateway.example", "user@example.com", "abc123", 10)
+	assert.Contains(t, activation.BodyHTML, "Activate New API")
+	assert.Equal(t, "Confirm your email address", activation.Heading)
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	event := model.SubscriptionEmailEvent{
+		PlanTitle: "Pro", PriceAmount: 29, Currency: "USD",
+		DurationUnit: model.SubscriptionDurationMonth, DurationValue: 1,
+		StartTime: now.Unix(), EndTime: now.Add(30 * 24 * time.Hour).Unix(),
+		NextResetTime: now.Add(7 * 24 * time.Hour).Unix(),
+	}
+	confirmation := BuildSubscriptionConfirmationEmailData("en", "New API", "https://gateway.example", "https://docs.example", event)
+	assert.Contains(t, confirmation.BodyHTML, "Plan Pro costs $29.00")
+	assert.Equal(t, "Onboarding New API", confirmation.Welcome.GetStartedTitle)
+	assert.Contains(t, confirmation.SummaryRows[2].Value, "Custom 1 months")
+	assert.Equal(t, "Plan", confirmation.SummaryRows[0].Label)
+
+	update := BuildSubscriptionUpdateEmailData("en", "New API", "https://gateway.example", "https://docs.example", event)
+	assert.Contains(t, update.SummaryRows[2].Value, "Updated 1 months")
+
+	// Invalid stored text falls back to the built-in translation.
+	invalid := `{"themes":{"protocol":{"welcome":{"text":{"en":{"email.welcome.title":"Broken {{.Missing}}"}}}}}}`
+	setEmailBuilderOptionsForTest(t, common.EmailThemeProtocol, invalid)
+	fallback := BuildWelcomeEmailData("en", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, "Welcome to New API", fallback.Welcome.Title)
+
+	// Plain theme overrides apply even though plain has no image slots.
+	plainRaw := `{"themes":{"plain":{"welcome":{"text":{"en":{"email.welcome.title":"Plain {{.SystemName}}"}}}}}}`
+	setEmailBuilderOptionsForTest(t, common.EmailThemePlain, plainRaw)
+	plainData := BuildWelcomeEmailData("en", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, "Plain New API", plainData.Welcome.Title)
+
+	// Subscription confirmation get-started overrides use the confirmation
+	// kind, not the welcome kind.
+	confirmationRaw := `{
+		"themes": {
+			"protocol": {
+				"subscription_confirmation": {"text": {"en": {"email.welcome.get_started_title": "Confirm onboarding {{.SystemName}}"}}}
+			}
+		}
+	}`
+	setEmailBuilderOptionsForTest(t, common.EmailThemeProtocol, confirmationRaw)
+	confirmationData := BuildSubscriptionConfirmationEmailData("en", "New API", "https://gateway.example", "https://docs.example", event)
+	assert.Equal(t, "Confirm onboarding New API", confirmationData.Welcome.GetStartedTitle)
+	welcomeData := BuildWelcomeEmailData("en", "New API", "https://gateway.example", "https://docs.example")
+	assert.Equal(t, "Get started in four steps", welcomeData.Welcome.GetStartedTitle, "subscription override must not leak into welcome")
+}

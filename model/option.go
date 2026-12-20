@@ -68,6 +68,7 @@ func InitOptionMap() {
 	common.OptionMap["SMTPServer"] = ""
 	common.OptionMap["EmailProvider"] = "smtp"
 	common.OptionMap["EmailTheme"] = common.DefaultEmailTheme
+	common.OptionMap[common.EmailTemplateCustomizationsOptionKey] = ""
 	common.OptionMap["ResendApiKey"] = ""
 	common.OptionMap["ResendFrom"] = ""
 	common.OptionMap["SMTPFrom"] = ""
@@ -270,6 +271,11 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "EmailTheme" && !common.IsValidEmailTheme(value) {
 		return common.NewMessage("Unsupported email theme")
+	}
+	if key == common.EmailTemplateCustomizationsOptionKey {
+		if _, err := common.ParseEmailTemplateCustomizations(value); err != nil {
+			return common.NewMessage("Invalid email template customization")
+		}
 	}
 	if key == "ResendKeyConfigured" {
 		return common.NewMessage("Resend key configuration status is read-only")

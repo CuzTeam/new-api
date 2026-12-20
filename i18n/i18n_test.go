@@ -205,3 +205,23 @@ func TestServerLogLanguage(t *testing.T) {
 	common.SetLogLanguage("en")
 	assert.Equal(t, "channel #7 has 2 unfinished tasks", common.LogText(line, 7, 2))
 }
+
+func TestRawReturnsLocaleTemplates(t *testing.T) {
+	require.NoError(t, Init())
+	reason, ok := Raw(LangEn, "email.validation.missing")
+	assert.False(t, ok)
+	assert.Empty(t, reason)
+
+	en, ok := Raw(LangEn, "email.verification.code")
+	require.True(t, ok)
+	assert.Equal(t, "Your verification code is: <strong>{{.Code}}</strong>", en)
+	zhCN, ok := Raw("zhCN", "email.password_reset.heading")
+	require.True(t, ok)
+	assert.Equal(t, "重置您的密码", zhCN)
+	zhTW, ok := Raw("zhTW", "email.password_reset.heading")
+	require.True(t, ok)
+	assert.Equal(t, "重設您的密碼", zhTW)
+	raw, ok := Raw("en-US", "email.welcome.help_title")
+	require.True(t, ok)
+	assert.Equal(t, "Need a hand?", raw)
+}

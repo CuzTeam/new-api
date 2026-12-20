@@ -95,4 +95,6 @@ type EmailTemplateData struct {
 	SystemName  string
 	LogoURL     string
 	FooterHTML  string
+	// Images holds decorative image slot overrides keyed by slot name.
+	Images map[string]string
 }

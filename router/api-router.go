@@ -214,6 +214,8 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			optionRoute.GET("/", controller.GetOptions)
 			optionRoute.GET("/email_theme_preview", controller.GetEmailThemePreview)
+			optionRoute.GET("/email_theme_customization", controller.GetEmailThemeCustomization)
+			optionRoute.PUT("/email_theme_customization", controller.UpdateEmailThemeCustomization)
 			optionRoute.GET("/request_policy", controller.GetRequestPolicy)
 			optionRoute.PATCH("/request_policy", controller.UpdateRequestPolicy)
 			optionRoute.PUT("/", controller.UpdateOption)

@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  EmailThemeCustomizationResponse,
   EmailThemeId,
+  EmailThemeLanguage,
   EmailThemePreviewKind,
   EmailThemePreviewResponse,
   FetchUpstreamRatiosRequest,
@@ -28,6 +30,7 @@ import type {
   SystemTaskListResponse,
   SystemTaskFilters,
   SystemTaskResponse,
+  UpdateEmailThemeCustomizationRequest,
   UpdateOptionRequest,
   UpdateOptionResponse,
   UpdatePasskeyDomainsRequest,
@@ -122,13 +125,38 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
 
 export async function getEmailThemePreview(
   theme: EmailThemeId,
-  kind: EmailThemePreviewKind
+  kind: EmailThemePreviewKind,
+  lang: EmailThemeLanguage
 ) {
   const res = await api.get<EmailThemePreviewResponse>(
     '/api/option/email_theme_preview',
     {
-      params: { theme, kind },
+      params: { theme, kind, lang },
     }
+  )
+  return res.data
+}
+
+export async function getEmailThemeCustomization(
+  theme: EmailThemeId,
+  kind: EmailThemePreviewKind,
+  lang: EmailThemeLanguage
+) {
+  const res = await api.get<EmailThemeCustomizationResponse>(
+    '/api/option/email_theme_customization',
+    {
+      params: { theme, kind, lang },
+    }
+  )
+  return res.data
+}
+
+export async function updateEmailThemeCustomization(
+  request: UpdateEmailThemeCustomizationRequest
+) {
+  const res = await api.put<EmailThemeCustomizationResponse>(
+    '/api/option/email_theme_customization',
+    request
   )
   return res.data
 }
