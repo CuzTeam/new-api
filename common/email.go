@@ -114,6 +114,7 @@ func SendTemplatedEmail(receiver string, data EmailTemplateData) error {
 	if strings.TrimSpace(data.FooterHTML) == "" {
 		data.FooterHTML = footer
 	}
+	ApplyEmailTemplateImageOverrides(theme, &data)
 	subject := data.Subject
 	if strings.TrimSpace(subject) == "" {
 		subject = data.Heading

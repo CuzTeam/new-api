@@ -29,6 +29,7 @@ var localeFS embed.FS
 var (
 	bundle     *i18n.Bundle
 	localizers = make(map[string]*i18n.Localizer)
+	rawLocales = make(map[string]map[string]string)
 	mu         sync.RWMutex
 	initOnce   sync.Once
 )
@@ -41,13 +42,30 @@ func Init() error {
 		bundle.RegisterUnmarshalFunc("yaml", yaml.Unmarshal)
 
 		// Load embedded translation files
-		files := []string{"locales/zh-CN.yaml", "locales/zh-TW.yaml", "locales/en.yaml"}
-		for _, file := range files {
-			_, err := bundle.LoadMessageFileFS(localeFS, file)
+		files := []struct {
+			lang string
+			file string
+		}{
+			{LangZhCN, "locales/zh-CN.yaml"},
+			{LangZhTW, "locales/zh-TW.yaml"},
+			{LangEn, "locales/en.yaml"},
+		}
+		for _, entry := range files {
+			if _, err := bundle.LoadMessageFileFS(localeFS, entry.file); err != nil {
+				initErr = err
+				return
+			}
+			data, err := localeFS.ReadFile(entry.file)
 			if err != nil {
 				initErr = err
 				return
 			}
+			var messages map[string]string
+			if err := yaml.Unmarshal(data, &messages); err != nil {
+				initErr = err
+				return
+			}
+			rawLocales[entry.lang] = messages
 		}
 
 		// Pre-create localizers for supported languages
@@ -114,6 +132,19 @@ func Translate(lang, key string, args ...map[string]any) string {
 		return key
 	}
 	return msg
+}
+
+// Raw returns the untranslated YAML message template for lang and key, so
+// callers such as the email customizer can show and validate the original
+// placeholders. The language is normalized to a supported locale.
+func Raw(lang, key string) (string, bool) {
+	normalized := normalizeLang(lang)
+	messages, ok := rawLocales[normalized]
+	if !ok {
+		return "", false
+	}
+	raw, ok := messages[key]
+	return raw, ok
 }
 
 // userLangLoaderFunc is a function that loads user language from database/cache

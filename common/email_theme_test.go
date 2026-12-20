@@ -409,3 +409,190 @@ func TestParsePreviewEmailTemplateKind(t *testing.T) {
 		assert.False(t, ok, invalid)
 	}
 }
+
+func setEmailTemplateCustomizationsForTest(t *testing.T, raw string) {
+	t.Helper()
+	OptionMapRWMutex.Lock()
+	original := OptionMap
+	OptionMap = maps.Clone(original)
+	if OptionMap == nil {
+		OptionMap = make(map[string]string)
+	}
+	OptionMap[EmailTemplateCustomizationsOptionKey] = raw
+	OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		OptionMapRWMutex.Lock()
+		OptionMap = original
+		OptionMapRWMutex.Unlock()
+	})
+}
+
+func TestParseEmailLanguageAndTextTemplate(t *testing.T) {
+	tests := []struct {
+		raw, want string
+		ok        bool
+	}{
+		{"", "en", true},
+		{"en", "en", true},
+		{"en-US", "en", true},
+		{"EN_us", "en", true},
+		{"zh", "zh-CN", true},
+		{"zh-CN", "zh-CN", true},
+		{"zh-Hans", "zh-CN", true},
+		{"zh_CN", "zh-CN", true},
+		{"zh-TW", "zh-TW", true},
+		{"zh-Hant", "zh-TW", true},
+		{"zh-Hant-TW", "zh-TW", true},
+		{"zh-HK", "zh-TW", true},
+		{"zh-MO", "zh-TW", true},
+		{"fr", "", false},
+		{"ja", "", false},
+		{"zh-SG", "", false},
+		{"es", "", false},
+	}
+	for _, test := range tests {
+		got, ok := ParseEmailLanguage(test.raw)
+		assert.Equal(t, test.ok, ok, test.raw)
+		assert.Equal(t, test.want, got, test.raw)
+	}
+
+	rendered, err := RenderEmailTextTemplate("Hello {{.Name}}", map[string]any{"Name": "New API"})
+	require.NoError(t, err)
+	assert.Equal(t, "Hello New API", rendered)
+	rendered, err = RenderEmailTextTemplate("Literal text", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "Literal text", rendered)
+	_, err = RenderEmailTextTemplate("Hello {{.Missing}}", map[string]any{"Name": "New API"})
+	assert.Error(t, err)
+	_, err = RenderEmailTextTemplate("Hello {{", nil)
+	assert.Error(t, err)
+
+	for _, valid := range []string{"http://example.com/a.png", "https://cdn.example.com/a.png?x=1&y=2"} {
+		assert.True(t, IsValidEmailTemplateImageURL(valid), valid)
+	}
+	for _, invalid := range []string{"", "   ", "/logo.png", "//example.com/logo.png", "ftp://example.com/a.png", "javascript:alert(1)", "data:image/png;base64,AAAA"} {
+		assert.False(t, IsValidEmailTemplateImageURL(invalid), invalid)
+	}
+}
+
+func TestEmailTemplateCustomizationStore(t *testing.T) {
+	store, err := ParseEmailTemplateCustomizations("")
+	require.NoError(t, err)
+	assert.Empty(t, store.Themes)
+	encoded, err := EncodeEmailTemplateCustomizations(store)
+	require.NoError(t, err)
+	assert.Equal(t, "", encoded)
+
+	raw := `{
+		"themes": {
+			"protocol": {
+				"welcome": {
+					"images": {"logo": "https://cdn.example.com/logo.png", "dither": "https://cdn.example.com/dither.png"},
+					"text": {
+						"en": {"email.welcome.title": "Custom {{.SystemName}}", "email.welcome.intro": ""},
+						"zh-CN": {"email.welcome.title": "自定义 {{.SystemName}}"}
+					}
+				}
+			}
+		}
+	}`
+	_, err = ParseEmailTemplateCustomizations(raw)
+	require.NoError(t, err)
+	customization, err := LoadEmailTemplateCustomization(EmailThemeProtocol, EmailTemplateKindWelcome)
+	require.NoError(t, err)
+	assert.Empty(t, customization.Images)
+
+	setEmailTemplateCustomizationsForTest(t, raw)
+	customization, err = LoadEmailTemplateCustomization(EmailThemeProtocol, EmailTemplateKindWelcome)
+	require.NoError(t, err)
+	assert.Equal(t, "https://cdn.example.com/logo.png", customization.Images["logo"])
+	assert.Equal(t, "Custom {{.SystemName}}", customization.Text["en"]["email.welcome.title"])
+	assert.Contains(t, customization.Text["en"], "email.welcome.intro")
+
+	store = &EmailTemplateCustomizationStore{Themes: map[string]map[string]EmailTemplateCustomization{
+		"barebone": {
+			"welcome": {
+				Images: map[string]string{"logo": "  ", "cover": "https://cdn.example.com/cover.png"},
+				Text:   map[string]map[string]string{"en": {"email.welcome.intro": ""}, "zh-CN": {}},
+			},
+		},
+	}}
+	encoded, err = EncodeEmailTemplateCustomizations(store)
+	require.NoError(t, err)
+	assert.Contains(t, encoded, "https://cdn.example.com/cover.png")
+	assert.NotContains(t, encoded, `"logo"`)
+	assert.NotContains(t, encoded, "zh-CN")
+	assert.Contains(t, encoded, `"email.welcome.intro":""`)
+	assert.NotContains(t, encoded, "{{")
+
+	_, err = ParseEmailTemplateCustomizations("{not json")
+	assert.Error(t, err)
+}
+
+func TestApplyEmailTemplateImageOverridesAndRenderers(t *testing.T) {
+	raw := `{"themes":{"barebone":{"welcome":{"images":{"logo":"https://cdn.example.com/new-logo.png","cover":"https://cdn.example.com/cover.png"}}},"matte":{"welcome":{"images":{"top":"https://cdn.example.com/top.png","bottom":"https://cdn.example.com/bottom.png","arrow":"https://cdn.example.com/arrow.png"}}},"protocol":{"welcome":{"images":{"dither":"https://cdn.example.com/dither.png"}},"activation":{"images":{"dither":"https://cdn.example.com/activation-dither.png"}}},"studio":{"welcome":{"images":{"hero":"https://cdn.example.com/hero.png","detail":"https://cdn.example.com/detail.png"}}}}}`
+	setEmailTemplateCustomizationsForTest(t, raw)
+
+	data := sampleTemplateData(EmailTemplateKindWelcome)
+	data.LogoURL = "https://example.com/system-logo.png"
+	ApplyEmailTemplateImageOverrides(EmailThemeBarebone, &data)
+	assert.Equal(t, "https://cdn.example.com/new-logo.png", data.LogoURL)
+	assert.Equal(t, "https://cdn.example.com/cover.png", data.Images["cover"])
+
+	plain := sampleTemplateData(EmailTemplateKindWelcome)
+	plain.LogoURL = "https://example.com/system-logo.png"
+	ApplyEmailTemplateImageOverrides(EmailThemePlain, &plain)
+	assert.Equal(t, "https://example.com/system-logo.png", plain.LogoURL)
+	assert.Empty(t, plain.Images)
+
+	// Invalid stored URLs are ignored and leave the default in place.
+	invalid := `{"themes":{"barebone":{"welcome":{"images":{"logo":"javascript:alert(1)","cover":"ftp://example.com/c.png"}}}}}`
+	setEmailTemplateCustomizationsForTest(t, invalid)
+	data = sampleTemplateData(EmailTemplateKindWelcome)
+	data.LogoURL = "https://example.com/system-logo.png"
+	ApplyEmailTemplateImageOverrides(EmailThemeBarebone, &data)
+	assert.Equal(t, "https://example.com/system-logo.png", data.LogoURL)
+	assert.Empty(t, data.Images["cover"])
+
+	setEmailTemplateCustomizationsForTest(t, raw)
+	tests := []struct {
+		name   string
+		theme  string
+		kind   EmailTemplateKind
+		images map[string]string
+		want   []string
+		absent []string
+	}{
+		{"barebone cover", EmailThemeBarebone, EmailTemplateKindWelcome, map[string]string{"cover": "https://cdn.example.com/cover.png"}, []string{`src="https://cdn.example.com/cover.png"`}, []string{"/barebones/barebones-image.png"}},
+		{"matte images", EmailThemeMatte, EmailTemplateKindWelcome, map[string]string{"top": "https://cdn.example.com/top.png", "bottom": "https://cdn.example.com/bottom.png", "arrow": "https://cdn.example.com/arrow.png"}, []string{`src="https://cdn.example.com/top.png"`, `src="https://cdn.example.com/bottom.png"`, `src="https://cdn.example.com/arrow.png"`}, []string{"/collage/collage-image-5.png", "/collage/collage-image-4.png", "/collage/collage-image-9.png"}},
+		{"protocol dither", EmailThemeProtocol, EmailTemplateKindWelcome, map[string]string{"dither": "https://cdn.example.com/dither.png"}, []string{`src="https://cdn.example.com/dither.png"`}, []string{"/dither/dither-image-1.png"}},
+		{"studio hero detail", EmailThemeStudio, EmailTemplateKindWelcome, map[string]string{"hero": "https://cdn.example.com/hero.png", "detail": "https://cdn.example.com/detail.png"}, []string{`src="https://cdn.example.com/hero.png"`, `src="https://cdn.example.com/detail.png"`}, []string{"/tech/tech-image-5.png", "/tech/tech-image-6.png"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			data := sampleTemplateData(test.kind)
+			data.Images = test.images
+			_, body := RenderEmail(test.theme, data)
+			for _, expected := range test.want {
+				assert.Contains(t, body, expected)
+			}
+			for _, excluded := range test.absent {
+				assert.NotContains(t, body, excluded)
+			}
+		})
+	}
+
+	// Protocol activation uses the dither slot, while password reset does not.
+	protocolDither := map[string]string{"dither": "https://cdn.example.com/protocol-dither.png"}
+	activation := sampleTemplateData(EmailTemplateKindActivation)
+	activation.Images = protocolDither
+	_, activationBody := RenderEmail(EmailThemeProtocol, activation)
+	assert.Contains(t, activationBody, `src="https://cdn.example.com/protocol-dither.png"`)
+
+	plainData := sampleTemplateData(EmailTemplateKindWelcome)
+	plainData.Images = map[string]string{"cover": "https://cdn.example.com/cover.png"}
+	format, plainBody := RenderEmail(EmailThemePlain, plainData)
+	assert.Equal(t, "text", format)
+	assert.NotContains(t, plainBody, "https://cdn.example.com/cover.png")
+	assert.NotContains(t, plainBody, "<img")
+}

@@ -137,8 +137,8 @@ func renderMatteTransactional(data EmailTemplateData) string {
 </html>`
 }
 
-func matteTipRow(item EmailCopyItem) string {
-	arrow := emailAsset("/collage/collage-image-9.png")
+func matteTipRow(data EmailTemplateData, item EmailCopyItem) string {
+	arrow := emailTemplateImage(data, "arrow", "/collage/collage-image-9.png")
 	return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom:1px solid #D8E1D4;">
 <tr>
 <td width="92%" valign="top" style="padding:24px 0;text-align:left;">
@@ -152,14 +152,14 @@ func matteTipRow(item EmailCopyItem) string {
 
 func renderMatteWelcome(data EmailTemplateData) string {
 	welcome := data.Welcome
-	topImage := emailAsset("/collage/collage-image-5.png")
-	bottomImage := emailAsset("/collage/collage-image-4.png")
+	topImage := emailTemplateImage(data, "top", "/collage/collage-image-5.png")
+	bottomImage := emailTemplateImage(data, "bottom", "/collage/collage-image-4.png")
 	intro := `<p style="margin:18px 0 0 0;font-family:` + matteBodyFont + `;font-size:14px;line-height:21px;font-weight:400;color:#194A07;text-align:left;">` + html.EscapeString(welcome.Intro) + `</p>`
 	action := emailActionBlock(welcome.OpenLabel, data.ActionURL, "margin:28px 0 0 0;text-align:left;")
 	footer := emailFooterContent(data)
 	tips := strings.Builder{}
 	for i := range min(3, len(welcome.Tips)) {
-		tips.WriteString(matteTipRow(welcome.Tips[i]))
+		tips.WriteString(matteTipRow(data, welcome.Tips[i]))
 	}
 	return emailDocumentHead(data.Subject, matteEmailCSS) + `
 <body style="margin:0;padding:0;background-color:#FBFCFB;color:#194A07;font-family:` + matteBodyFont + `;text-align:left;">

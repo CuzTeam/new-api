@@ -110,9 +110,6 @@ func renderBareboneTransactional(data EmailTemplateData) string {
 
 func bareboneTipCell(item EmailCopyItem, right bool) string {
 	text := strings.TrimSpace(item.Body)
-	if text == "" {
-		text = item.Title
-	}
 	padding := "padding:0 32px 36px 0;"
 	if right {
 		padding = "padding:0 0 36px 0;"
@@ -123,12 +120,11 @@ func bareboneTipCell(item EmailCopyItem, right bool) string {
 </td>`
 }
 
-func bareboneFeatureCell(item EmailCopyItem, right bool) string {
+func bareboneFeatureCell(image string, item EmailCopyItem, right bool) string {
 	padding := "padding:0 10px;"
 	if right {
 		padding = "padding:0 10px;"
 	}
-	image := emailAsset("/barebones/barebones-image.png")
 	return `<td width="50%" valign="top" style="` + padding + `text-align:left;">
 <img src="` + image + `" width="280" alt="" style="display:block;width:100%;max-width:280px;height:auto;margin:0 auto 24px auto;border:0;border-radius:12px;outline:none;text-decoration:none;">
 <p style="margin:0 0 4px 0;padding-left:4px;font-family:` + bareboneSans + `;font-size:16px;line-height:24px;font-weight:400;color:#14171E;text-align:left;">` + html.EscapeString(item.Title) + `</p>
@@ -139,7 +135,7 @@ func bareboneFeatureCell(item EmailCopyItem, right bool) string {
 func renderBareboneWelcome(data EmailTemplateData) string {
 	name := strings.TrimSpace(data.SystemName)
 	welcome := data.Welcome
-	heroImage := emailAsset("/barebones/barebones-image.png")
+	heroImage := emailTemplateImage(data, "cover", "/barebones/barebones-image.png")
 	imageTag := `<img src="` + heroImage + `" width="600" alt="" style="display:block;width:100%;max-width:600px;height:auto;margin:0 auto 40px auto;border:0;border-radius:12px;outline:none;text-decoration:none;">`
 	icon := ""
 	if img := emailLogoImage(data.LogoURL, name, "display:block;width:auto;max-width:56px;max-height:32px;border:0;outline:none;text-decoration:none;"); img != "" {
@@ -205,7 +201,7 @@ func renderBareboneWelcome(data EmailTemplateData) string {
 <td style="padding:56px 20px;text-align:center;">
 <p style="margin:0 0 64px 0;font-family:` + bareboneSans + `;font-size:32px;line-height:40px;font-weight:600;letter-spacing:-0.64px;color:#14171E;text-align:center;">` + html.EscapeString(welcome.FeaturesTitle) + `</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>` + bareboneFeatureCell(featureOne, false) + bareboneFeatureCell(featureTwo, true) + `</tr>
+<tr>` + bareboneFeatureCell(heroImage, featureOne, false) + bareboneFeatureCell(heroImage, featureTwo, true) + `</tr>
 </table>
 ` + emailActionBlock(welcome.ExploreLabel, data.ActionURL, "margin:36px 0 0 0;text-align:center;") + `
 </td>

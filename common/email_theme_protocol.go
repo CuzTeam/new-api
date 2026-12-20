@@ -45,8 +45,8 @@ func protocolHeaderMark(data EmailTemplateData) string {
 	)
 }
 
-func protocolDitherImage() string {
-	return `<img src="` + emailAsset("/dither/dither-image-1.png") + `" width="592" alt="" style="display:block;width:100%;max-width:592px;height:auto;border:0;outline:none;text-decoration:none;">`
+func protocolDitherImage(data EmailTemplateData) string {
+	return `<img src="` + emailTemplateImage(data, "dither", "/dither/dither-image-1.png") + `" width="592" alt="" style="display:block;width:100%;max-width:592px;height:auto;border:0;outline:none;text-decoration:none;">`
 }
 
 func protocolGetStartedSection(data EmailTemplateData, afterImage bool) string {
@@ -86,7 +86,7 @@ func renderProtocolTransactional(data EmailTemplateData) string {
 	includeDither := data.Kind == EmailTemplateKindActivation || data.Kind == EmailTemplateKindSubscriptionConfirmation
 	ditherRow := ""
 	if includeDither {
-		ditherRow = `<tr><td style="padding:0 24px;">` + protocolDitherImage() + `</td></tr>`
+		ditherRow = `<tr><td style="padding:0 24px;">` + protocolDitherImage(data) + `</td></tr>`
 	}
 	body := emailBodyBlock(data, "margin:32px 0 0 0;max-width:490px;font-family:"+protocolBodyFont+";font-size:14px;line-height:21px;font-weight:400;color:#C4C4C4;text-align:left;")
 	action := emailActionBlock(data.ActionLabel, data.ActionURL, "margin:32px 0 0 0;text-align:left;")
@@ -152,7 +152,7 @@ func renderProtocolWelcome(data EmailTemplateData) string {
 </td>
 </tr>
 <tr>
-<td style="padding:0 24px;">` + protocolDitherImage() + `</td>
+<td style="padding:0 24px;">` + protocolDitherImage(data) + `</td>
 </tr>
 ` + getStarted + `
 <tr>
