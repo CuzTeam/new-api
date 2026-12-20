@@ -17,10 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   createServerError,
   requireServerSuccess,
@@ -28,7 +30,18 @@ import {
 
 import { getEmailThemePreview } from '../api'
 import { SettingsCard } from '../components/settings-card'
-import type { EmailThemeId } from '../types'
+import type { EmailThemeId, EmailThemePreviewKind } from '../types'
+
+const EMAIL_THEME_PREVIEW_KINDS = [
+  { value: 'welcome', labelKey: 'Welcome' },
+  { value: 'activation', labelKey: 'Activation' },
+  { value: 'password_reset', labelKey: 'Password reset' },
+  { value: 'subscription_confirmation', labelKey: 'Subscription confirmation' },
+  { value: 'subscription_update', labelKey: 'Subscription update' },
+] as const satisfies ReadonlyArray<{
+  value: EmailThemePreviewKind
+  labelKey: string
+}>
 
 type EmailThemePreviewProps = {
   theme: EmailThemeId
@@ -36,11 +49,12 @@ type EmailThemePreviewProps = {
 
 export function EmailThemePreview(props: EmailThemePreviewProps) {
   const { t } = useTranslation()
+  const [kind, setKind] = useState<EmailThemePreviewKind>('password_reset')
   const previewQuery = useQuery({
-    queryKey: ['email-theme-preview', props.theme],
+    queryKey: ['email-theme-preview', props.theme, kind],
     queryFn: async () => {
       const response = requireServerSuccess(
-        await getEmailThemePreview(props.theme)
+        await getEmailThemePreview(props.theme, kind)
       )
       if (!response.data) {
         throw createServerError(response, t('Failed to load email preview'))
@@ -90,10 +104,31 @@ export function EmailThemePreview(props: EmailThemePreviewProps) {
   return (
     <SettingsCard
       title={t('Preview')}
-      description={t('Sample password reset email')}
+      description={t('Sample email for the selected template')}
       className='shadow-none'
     >
-      {content}
+      <Tabs
+        value={kind}
+        onValueChange={(value) => {
+          const nextKind = EMAIL_THEME_PREVIEW_KINDS.find(
+            (option) => option.value === value
+          )
+          if (nextKind) setKind(nextKind.value)
+        }}
+        className='min-w-0 gap-4'
+      >
+        <TabsList
+          aria-label={t('Template')}
+          className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'
+        >
+          {EMAIL_THEME_PREVIEW_KINDS.map((option) => (
+            <TabsTrigger key={option.value} value={option.value}>
+              {t(option.labelKey)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value={kind}>{content}</TabsContent>
+      </Tabs>
     </SettingsCard>
   )
 }

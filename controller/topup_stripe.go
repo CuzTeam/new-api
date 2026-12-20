@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
@@ -194,13 +195,14 @@ func StripeWebhook(c *gin.Context) {
 	}
 	sessionID, _ := event.Data.Object["id"].(string)
 	tradeNo := stripeTradeNo(sessionID)
+	statedLang := i18n.StatedLang(c)
 	switch event.Type {
 	case stripe.EventTypeCheckoutSessionCompleted:
-		sessionCompleted(ctx, event, tradeNo, callerIp)
+		sessionCompleted(ctx, event, tradeNo, callerIp, statedLang)
 	case stripe.EventTypeCheckoutSessionExpired:
 		sessionExpired(ctx, event, tradeNo)
 	case stripe.EventTypeCheckoutSessionAsyncPaymentSucceeded:
-		sessionAsyncPaymentSucceeded(ctx, event, tradeNo, callerIp)
+		sessionAsyncPaymentSucceeded(ctx, event, tradeNo, callerIp, statedLang)
 	case stripe.EventTypeCheckoutSessionAsyncPaymentFailed:
 		sessionAsyncPaymentFailed(ctx, tradeNo, callerIp)
 	default:
@@ -210,7 +212,7 @@ func StripeWebhook(c *gin.Context) {
 	c.Status(http.StatusOK)
 }
 
-func sessionCompleted(ctx context.Context, event stripe.Event, referenceId, callerIp string) {
+func sessionCompleted(ctx context.Context, event stripe.Event, referenceId, callerIp, statedLang string) {
 	customerId := event.GetObjectValue("customer")
 	status := event.GetObjectValue("status")
 	if "complete" != status {
@@ -224,16 +226,16 @@ func sessionCompleted(ctx context.Context, event stripe.Event, referenceId, call
 		return
 	}
 
-	fulfillOrder(ctx, event, referenceId, customerId, callerIp)
+	fulfillOrder(ctx, event, referenceId, customerId, callerIp, statedLang)
 }
 
 // sessionAsyncPaymentSucceeded handles delayed payment methods (bank transfer, SEPA, etc.)
 // that confirm payment after the checkout session completes.
-func sessionAsyncPaymentSucceeded(ctx context.Context, event stripe.Event, referenceId, callerIp string) {
+func sessionAsyncPaymentSucceeded(ctx context.Context, event stripe.Event, referenceId, callerIp, statedLang string) {
 	customerId := event.GetObjectValue("customer")
 	logger.LogInfo(ctx, common.LogText("Stripe async payment succeeded trade_no=%s client_ip=%s", referenceId, callerIp))
 
-	fulfillOrder(ctx, event, referenceId, customerId, callerIp)
+	fulfillOrder(ctx, event, referenceId, customerId, callerIp, statedLang)
 }
 
 // sessionAsyncPaymentFailed marks orders as failed when delayed payment methods
@@ -274,7 +276,7 @@ func sessionAsyncPaymentFailed(ctx context.Context, referenceId, callerIp string
 }
 
 // fulfillOrder is the shared logic for crediting quota after payment is confirmed.
-func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, customerId string, callerIp string) {
+func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, customerId string, callerIp, statedLang string) {
 	if len(referenceId) == 0 {
 		logger.LogWarn(ctx, common.LogText("Stripe order completion missing order number client_ip=%s", callerIp))
 		return
@@ -288,7 +290,7 @@ func fulfillOrder(ctx context.Context, event stripe.Event, referenceId string, c
 		"currency":     strings.ToUpper(event.GetObjectValue("currency")),
 		"event_type":   string(event.Type),
 	}
-	if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(payload), model.PaymentProviderStripe, ""); err == nil {
+	if err := model.CompleteSubscriptionOrder(referenceId, common.GetJsonString(payload), model.PaymentProviderStripe, "", statedLang); err == nil {
 		logger.LogInfo(ctx, common.LogText("Stripe subscription order processed trade_no=%s event_type=%s client_ip=%s", referenceId, string(event.Type), callerIp))
 		return
 	} else if err != nil && !errors.Is(err, model.ErrSubscriptionOrderNotFound) {

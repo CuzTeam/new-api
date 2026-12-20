@@ -20,6 +20,7 @@ import { api } from '@/lib/api'
 
 import type {
   EmailThemeId,
+  EmailThemePreviewKind,
   EmailThemePreviewResponse,
   FetchUpstreamRatiosRequest,
   LogCleanupTask,
@@ -119,11 +120,14 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
   return res.data
 }
 
-export async function getEmailThemePreview(theme: EmailThemeId) {
+export async function getEmailThemePreview(
+  theme: EmailThemeId,
+  kind: EmailThemePreviewKind
+) {
   const res = await api.get<EmailThemePreviewResponse>(
     '/api/option/email_theme_preview',
     {
-      params: { theme },
+      params: { theme, kind },
     }
   )
   return res.data

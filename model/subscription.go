@@ -39,6 +39,77 @@ var (
 	ErrSubscriptionOrderStatusInvalid = errors.New("subscription order status invalid")
 )
 
+// SubscriptionEmailKind identifies the subscription email to send. The service
+// layer registers the notifier so this package never builds localized copy.
+type SubscriptionEmailKind string
+
+const (
+	SubscriptionEmailKindConfirmation SubscriptionEmailKind = "confirmation"
+	SubscriptionEmailKindUpdate       SubscriptionEmailKind = "update"
+)
+
+// SubscriptionEmailEvent carries the subscription snapshot needed to build an
+// email. StatedLang is optional (for example from a checkout request); the
+// recipient's saved language takes priority when present.
+type SubscriptionEmailEvent struct {
+	Kind          SubscriptionEmailKind
+	UserId        int
+	PlanId        int
+	PlanTitle     string
+	PriceAmount   float64
+	Currency      string
+	DurationUnit  string
+	DurationValue int
+	CustomSeconds int64
+	StartTime     int64
+	EndTime       int64
+	NextResetTime int64
+	StatedLang    string
+}
+
+var (
+	subscriptionEmailNotifierMu sync.RWMutex
+	subscriptionEmailNotifier   func(SubscriptionEmailEvent)
+)
+
+// SetSubscriptionEmailNotifier installs the service-layer email hook. Passing
+// nil disables subscription emails (used by tests).
+func SetSubscriptionEmailNotifier(notifier func(SubscriptionEmailEvent)) {
+	subscriptionEmailNotifierMu.Lock()
+	subscriptionEmailNotifier = notifier
+	subscriptionEmailNotifierMu.Unlock()
+}
+
+func notifySubscriptionEmail(event SubscriptionEmailEvent) {
+	subscriptionEmailNotifierMu.RLock()
+	notifier := subscriptionEmailNotifier
+	subscriptionEmailNotifierMu.RUnlock()
+	if notifier != nil {
+		notifier(event)
+	}
+}
+
+func newSubscriptionEmailEvent(kind SubscriptionEmailKind, sub *UserSubscription, plan *SubscriptionPlan, statedLang string) SubscriptionEmailEvent {
+	if sub == nil || plan == nil {
+		return SubscriptionEmailEvent{Kind: kind, StatedLang: statedLang}
+	}
+	return SubscriptionEmailEvent{
+		Kind:          kind,
+		UserId:        sub.UserId,
+		PlanId:        plan.Id,
+		PlanTitle:     plan.Title,
+		PriceAmount:   plan.PriceAmount,
+		Currency:      plan.Currency,
+		DurationUnit:  plan.DurationUnit,
+		DurationValue: plan.DurationValue,
+		CustomSeconds: plan.CustomSeconds,
+		StartTime:     sub.StartTime,
+		EndTime:       sub.EndTime,
+		NextResetTime: sub.NextResetTime,
+		StatedLang:    statedLang,
+	}
+}
+
 const (
 	subscriptionPlanCacheNamespace     = "new-api:subscription_plan:v1"
 	subscriptionPlanInfoCacheNamespace = "new-api:subscription_plan_info:v1"
@@ -317,6 +388,8 @@ type SubscriptionResetResult struct {
 	AdvanceResetTime bool   `json:"advance_reset_time"`
 	PlanTitle        string `json:"-"`
 	AffectedUserIds  []int  `json:"-"`
+
+	resetSubscriptions []UserSubscription
 }
 
 func calcPlanEndTime(start time.Time, plan *SubscriptionPlan) (int64, error) {
@@ -579,7 +652,8 @@ func refreshSubscriptionUserGroupCache(userId int, operation string) {
 // Complete a subscription order (idempotent). Creates a UserSubscription snapshot from the plan.
 // expectedPaymentProvider guards against cross-gateway callback attacks (empty skips the check).
 // actualPaymentMethod updates the order's PaymentMethod to reflect the real payment type used (empty skips update).
-func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedPaymentProvider string, actualPaymentMethod string) error {
+// The optional statedLang is used only when the buyer has no saved language.
+func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedPaymentProvider string, actualPaymentMethod string, statedLang ...string) error {
 	if tradeNo == "" {
 		return errors.New("tradeNo is empty")
 	}
@@ -587,11 +661,16 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
 		refCol = `"trade_no"`
 	}
+	emailLang := ""
+	if len(statedLang) > 0 {
+		emailLang = statedLang[0]
+	}
 	var logUserId int
 	var logPlanTitle string
 	var logMoney float64
 	var logPaymentMethod string
 	var upgradeGroup string
+	var emailEvent *SubscriptionEmailEvent
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var order SubscriptionOrder
 		if err := lockForUpdate(tx).Where(refCol+" = ?", tradeNo).First(&order).Error; err != nil {
@@ -640,6 +719,8 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 		if err := tx.Save(&order).Error; err != nil {
 			return err
 		}
+		event := newSubscriptionEmailEvent(SubscriptionEmailKindConfirmation, subscription, plan, emailLang)
+		emailEvent = &event
 		logUserId = order.UserId
 		logPlanTitle = plan.Title
 		logMoney = order.Money
@@ -658,6 +739,9 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 			"amount": fmt.Sprintf("%.2f", logMoney),
 			"method": logPaymentMethod,
 		}))
+	}
+	if emailEvent != nil {
+		notifySubscriptionEmail(*emailEvent)
 	}
 	return nil
 }
@@ -769,15 +853,21 @@ func calcSubscriptionBalanceQuota(priceAmount float64) (int, error) {
 }
 
 // PurchaseSubscriptionWithBalance creates a subscription by deducting the user's wallet quota.
-func PurchaseSubscriptionWithBalance(userId int, planId int) error {
+// The optional statedLang is used only when the buyer has no saved language.
+func PurchaseSubscriptionWithBalance(userId int, planId int, statedLang ...string) error {
 	if userId <= 0 || planId <= 0 {
 		return errors.New("invalid userId or planId")
+	}
+	emailLang := ""
+	if len(statedLang) > 0 {
+		emailLang = statedLang[0]
 	}
 
 	var logPlanTitle string
 	var logMoney float64
 	var chargedQuota int
 	var upgradeGroup string
+	var emailEvent *SubscriptionEmailEvent
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		plan, err := getSubscriptionPlanByIdTx(tx, planId)
 		if err != nil {
@@ -834,6 +924,8 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		if err := tx.Create(order).Error; err != nil {
 			return err
 		}
+		event := newSubscriptionEmailEvent(SubscriptionEmailKindConfirmation, subscription, plan, emailLang)
+		emailEvent = &event
 
 		logPlanTitle = plan.Title
 		logMoney = plan.PriceAmount
@@ -860,6 +952,9 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		"amount": fmt.Sprintf("%.2f", logMoney),
 		"quota":  chargedQuota,
 	}))
+	if emailEvent != nil {
+		notifySubscriptionEmail(*emailEvent)
+	}
 	return nil
 }
 
@@ -1056,13 +1151,14 @@ func buildSubscriptionResetResult(plan *SubscriptionPlan, subs []UserSubscriptio
 		userIds = append(userIds, sub.UserId)
 	}
 	return &SubscriptionResetResult{
-		PlanId:           plan.Id,
-		MatchedCount:     len(subs),
-		ResetCount:       len(subs),
-		UserCount:        len(userIds),
-		AdvanceResetTime: advanceResetTime,
-		PlanTitle:        plan.Title,
-		AffectedUserIds:  userIds,
+		PlanId:             plan.Id,
+		MatchedCount:       len(subs),
+		ResetCount:         len(subs),
+		UserCount:          len(userIds),
+		AdvanceResetTime:   advanceResetTime,
+		PlanTitle:          plan.Title,
+		AffectedUserIds:    userIds,
+		resetSubscriptions: subs,
 	}
 }
 
@@ -1112,6 +1208,7 @@ func AdminResetUserSubscriptionsByPlan(userId int, planId int, advanceResetTime 
 		return nil, errors.New("invalid userId or planId")
 	}
 	var result *SubscriptionResetResult
+	var emailEvent *SubscriptionEmailEvent
 	now := GetDBTimestamp()
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		plan, err := getSubscriptionPlanByIdTx(tx, planId)
@@ -1119,10 +1216,23 @@ func AdminResetUserSubscriptionsByPlan(userId int, planId int, advanceResetTime 
 			return err
 		}
 		result, err = adminResetUserSubscriptionsByPlanTx(tx, userId, plan, now, advanceResetTime)
-		return err
+		if err != nil {
+			return err
+		}
+		// One update email per user for this endpoint, even when several active
+		// subscriptions of the same plan were reset together.
+		if len(result.resetSubscriptions) > 0 {
+			representative := result.resetSubscriptions[len(result.resetSubscriptions)-1]
+			event := newSubscriptionEmailEvent(SubscriptionEmailKindUpdate, &representative, plan, "")
+			emailEvent = &event
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if emailEvent != nil {
+		notifySubscriptionEmail(*emailEvent)
 	}
 	return result, nil
 }
@@ -1277,15 +1387,15 @@ func (r *SubscriptionPreConsumeRecord) BeforeUpdate(tx *gorm.DB) error {
 	return nil
 }
 
-func maybeResetUserSubscriptionWithPlanTx(tx *gorm.DB, sub *UserSubscription, plan *SubscriptionPlan, now int64) error {
+func maybeResetUserSubscriptionWithPlanTx(tx *gorm.DB, sub *UserSubscription, plan *SubscriptionPlan, now int64) (bool, error) {
 	if tx == nil || sub == nil || plan == nil {
-		return errors.New("invalid reset args")
+		return false, errors.New("invalid reset args")
 	}
 	if sub.NextResetTime > 0 && sub.NextResetTime > now {
-		return nil
+		return false, nil
 	}
 	if NormalizeResetPeriod(plan.QuotaResetPeriod) == SubscriptionResetNever {
-		return nil
+		return false, nil
 	}
 	baseUnix := sub.LastResetTime
 	if baseUnix <= 0 {
@@ -1303,14 +1413,14 @@ func maybeResetUserSubscriptionWithPlanTx(tx *gorm.DB, sub *UserSubscription, pl
 		if sub.NextResetTime == 0 && next > 0 {
 			sub.NextResetTime = next
 			sub.LastResetTime = base.Unix()
-			return tx.Save(sub).Error
+			return false, tx.Save(sub).Error
 		}
-		return nil
+		return false, nil
 	}
 	sub.AmountUsed = 0
 	sub.LastResetTime = base.Unix()
 	sub.NextResetTime = next
-	return tx.Save(sub).Error
+	return true, tx.Save(sub).Error
 }
 
 // PreConsumeUserSubscription pre-consumes from any active subscription total quota.
@@ -1327,6 +1437,7 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 	now := GetDBTimestamp()
 
 	returnValue := &SubscriptionPreConsumeResult{}
+	var emailEvents []SubscriptionEmailEvent
 
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var existing SubscriptionPreConsumeRecord
@@ -1366,8 +1477,12 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			if err != nil {
 				return err
 			}
-			if err := maybeResetUserSubscriptionWithPlanTx(tx, &sub, plan, now); err != nil {
+			reset, err := maybeResetUserSubscriptionWithPlanTx(tx, &sub, plan, now)
+			if err != nil {
 				return err
+			}
+			if reset {
+				emailEvents = append(emailEvents, newSubscriptionEmailEvent(SubscriptionEmailKindUpdate, &sub, plan, ""))
 			}
 			usedBefore := sub.AmountUsed
 			if sub.AmountTotal > 0 {
@@ -1414,6 +1529,9 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 	if err != nil {
 		return nil, err
 	}
+	for _, event := range emailEvents {
+		notifySubscriptionEmail(event)
+	}
 	return returnValue, nil
 }
 
@@ -1443,7 +1561,8 @@ func RefundSubscriptionPreConsume(requestId string) error {
 	})
 }
 
-// ResetDueSubscriptions resets subscriptions whose next_reset_time has passed.
+// ResetDueSubscriptions resets subscriptions whose next_reset_time has passed
+// and notifies the registered subscription email hook for each actual reset.
 func ResetDueSubscriptions(limit int) (int, error) {
 	if limit <= 0 {
 		limit = 200
@@ -1466,6 +1585,7 @@ func ResetDueSubscriptions(limit int) (int, error) {
 		if err != nil || plan == nil {
 			continue
 		}
+		var emailEvent *SubscriptionEmailEvent
 		err = DB.Transaction(func(tx *gorm.DB) error {
 			var locked UserSubscription
 			if err := lockForUpdate(tx).
@@ -1473,14 +1593,23 @@ func ResetDueSubscriptions(limit int) (int, error) {
 				First(&locked).Error; err != nil {
 				return nil
 			}
-			if err := maybeResetUserSubscriptionWithPlanTx(tx, &locked, plan, now); err != nil {
+			reset, err := maybeResetUserSubscriptionWithPlanTx(tx, &locked, plan, now)
+			if err != nil {
 				return err
 			}
+			if !reset {
+				return nil
+			}
+			event := newSubscriptionEmailEvent(SubscriptionEmailKindUpdate, &locked, plan, "")
+			emailEvent = &event
 			resetCount++
 			return nil
 		})
 		if err != nil {
 			return resetCount, err
+		}
+		if emailEvent != nil {
+			notifySubscriptionEmail(*emailEvent)
 		}
 	}
 	return resetCount, nil

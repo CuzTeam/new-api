@@ -154,6 +154,11 @@ export function EmailThemeSection(props: EmailThemeSectionProps) {
             />
           </SettingsForm>
         </Form>
+        <p className='text-muted-foreground text-sm'>
+          {t(
+            'Email footers use the existing Footer setting under Site & Branding → System Information.'
+          )}
+        </p>
         <EmailThemePreview theme={selectedTheme} />
       </SettingsSection>
     </>

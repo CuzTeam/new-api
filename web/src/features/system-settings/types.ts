@@ -147,6 +147,13 @@ export type EmailThemeId =
   | 'protocol'
   | 'studio'
 
+export type EmailThemePreviewKind =
+  | 'welcome'
+  | 'activation'
+  | 'password_reset'
+  | 'subscription_confirmation'
+  | 'subscription_update'
+
 export type EmailThemePreview = {
   theme: EmailThemeId
   format: 'html' | 'text'

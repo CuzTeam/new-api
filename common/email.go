@@ -85,7 +85,21 @@ func (s smtpSettings) newClient(addr string) (*smtp.Client, error) {
 	return client, nil
 }
 
+// SendEmail sends a generic themed email. Structured emails should use
+// SendTemplatedEmail with the matching template kind.
 func SendEmail(subject string, receiver string, content string) error {
+	return SendTemplatedEmail(receiver, EmailTemplateData{
+		Kind:     EmailTemplateKindGeneric,
+		Subject:  subject,
+		Heading:  subject,
+		BodyHTML: content,
+	})
+}
+
+// SendTemplatedEmail renders data with the selected EmailTheme and sends it
+// through the configured provider. Branding values come from the live system
+// options so callers never send a half-filled template.
+func SendTemplatedEmail(receiver string, data EmailTemplateData) error {
 	OptionMapRWMutex.RLock()
 	provider := OptionMap["EmailProvider"]
 	resendKey := OptionMap["ResendApiKey"]
@@ -93,10 +107,21 @@ func SendEmail(subject string, receiver string, content string) error {
 	theme := OptionMap["EmailTheme"]
 	systemName := SystemName
 	logo := Logo
+	footer := Footer
 	OptionMapRWMutex.RUnlock()
+	data.SystemName = systemName
+	data.LogoURL = logo
+	if strings.TrimSpace(data.FooterHTML) == "" {
+		data.FooterHTML = footer
+	}
+	subject := data.Subject
+	if strings.TrimSpace(subject) == "" {
+		subject = data.Heading
+		data.Subject = subject
+	}
 	// One selector controls delivery. Never fall back to a second provider:
 	// a failed response does not prove that the first provider did not send.
-	format, rendered := RenderEmail(theme, subject, content, systemName, logo)
+	format, rendered := RenderEmail(theme, data)
 	switch provider {
 	case "resend":
 		return sendResendEmail(resendKey, resendFrom, systemName, subject, receiver, format, rendered)

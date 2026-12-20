@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -71,7 +72,8 @@ func TestResendDeliversThroughSelectedProvider(t *testing.T) {
 		assert.Equal(t, "验证码", body.Subject)
 		assert.Nil(t, body.HTML, "the default plain theme must not send an html field")
 		require.NotNil(t, body.Text)
-		assert.Equal(t, "123456", *body.Text)
+		assert.Contains(t, *body.Text, "123456")
+		assert.NotContains(t, *body.Text, "<p>")
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"email-test-id"}`)), Header: make(http.Header)}, nil
 	})
 	require.NoError(t, common.SendEmail("验证码", "one@example.com; two@example.com", "<p>123456</p>"))
@@ -113,7 +115,8 @@ func TestResendUsesSelectedEmailTheme(t *testing.T) {
 			if test.plain {
 				assert.Nil(t, body.HTML, "plain themes must not send an html field")
 				require.NotNil(t, body.Text)
-				assert.Equal(t, "123456", *body.Text)
+				assert.Contains(t, *body.Text, "123456")
+				assert.NotContains(t, *body.Text, "<p>")
 				return
 			}
 			assert.Nil(t, body.Text, "HTML themes must use the html field")
@@ -361,6 +364,7 @@ func TestRegistrationEmailRequiresSuccessfulLookupAndSingleUseCode(t *testing.T)
 	})
 	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.org"})
 	var code string
+	welcomeEmails := 0
 	codePattern := regexp.MustCompile(`Your verification code is: ([0-9a-f]{6})`)
 	failDelivery := true
 	http.DefaultTransport = emailHTTPTransport(func(req *http.Request) (*http.Response, error) {
@@ -376,6 +380,10 @@ func TestRegistrationEmailRequiresSuccessfulLookupAndSingleUseCode(t *testing.T)
 		}
 		match := codePattern.FindStringSubmatch(*mail.Text)
 		if len(match) != 2 {
+			if strings.Contains(*mail.Text, "Welcome") {
+				welcomeEmails++
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"welcome-email"}`))}, nil
+			}
 			return nil, errors.New("missing verification code")
 		}
 		code = match[1]
@@ -417,6 +425,8 @@ func TestRegistrationEmailRequiresSuccessfulLookupAndSingleUseCode(t *testing.T)
 	rec = httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(string(body))))
 	require.Contains(t, rec.Body.String(), `"success":true`)
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	assert.Equal(t, 1, welcomeEmails, "successful registration sends one welcome email")
 	rec = httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(string(body))))
 	assert.Contains(t, rec.Body.String(), `"message_key":"Verification code is incorrect or has expired"`)
@@ -663,16 +673,24 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 		t.Fatal("email theme preview must not send an email")
 		return nil, errors.New("unexpected request")
 	})
-	previousName, previousLogo := common.SystemName, common.Logo
+	previousName, previousLogo, previousFooter := common.SystemName, common.Logo, common.Footer
 	common.SystemName, common.Logo = `<b>Preview & Co</b>`, "https://cdn.example.com/logo.png?a=1&b=2"
-	t.Cleanup(func() { common.SystemName, common.Logo = previousName, previousLogo })
+	common.Footer = ""
+	t.Cleanup(func() { common.SystemName, common.Logo, common.Footer = previousName, previousLogo, previousFooter })
 
-	preview := func(theme string) (*httptest.ResponseRecorder, emailThemePreview, map[string]any) {
+	preview := func(theme string, kind ...string) (*httptest.ResponseRecorder, emailThemePreview, map[string]any) {
 		response := httptest.NewRecorder()
 		context, _ := gin.CreateTestContext(response)
 		target := "/api/option/email_theme_preview"
+		query := url.Values{}
 		if theme != "" {
-			target += "?theme=" + url.QueryEscape(theme)
+			query.Set("theme", theme)
+		}
+		if len(kind) > 0 && kind[0] != "" {
+			query.Set("kind", kind[0])
+		}
+		if encoded := query.Encode(); encoded != "" {
+			target += "?" + encoded
 		}
 		context.Request = httptest.NewRequest(http.MethodGet, target, nil)
 		GetEmailThemePreview(context)
@@ -708,7 +726,7 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 			assert.Equal(t, test.theme, data.Theme)
 			assert.Equal(t, test.format, data.Format)
 			if test.plain {
-				assert.Contains(t, data.Content, "Someone has requested a link to change your password")
+				assert.Contains(t, data.Content, "Hello, you are resetting your password for")
 				assert.Contains(t, data.Content, "Reset password (https://example.com/reset-password)")
 				assert.Contains(t, data.Content, "<b>Preview & Co</b>")
 				assert.NotContains(t, data.Content, "<p>")
@@ -728,6 +746,47 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 		})
 	}
 
+	for _, test := range []struct {
+		theme, kind string
+		contains    []string
+	}{
+		{common.EmailThemeBarebone, "welcome", []string{"Welcome to", "barebones/barebones-image.png", "Get started in four steps"}},
+		{common.EmailThemeMatte, "welcome", []string{"Welcome to", "collage/collage-image-5.png", "collage/collage-image-4.png"}},
+		{common.EmailThemeProtocol, "welcome", []string{"Welcome to", "dither/dither-image-1.png"}},
+		{common.EmailThemeStudio, "welcome", []string{"Welcome to", "tech/tech-image-5.png", "tech/tech-image-6.png"}},
+		{common.EmailThemeProtocol, "activation", []string{"Confirm your email address", "123456", "dither/dither-image-1.png"}},
+		{common.EmailThemeMatte, "subscription_confirmation", []string{"You&#39;re subscribed", ">Plan<", ">Pro<", "#D3D9CB"}},
+		{common.EmailThemeProtocol, "subscription_confirmation", []string{"You&#39;re subscribed", "dither/dither-image-1.png"}},
+	} {
+		t.Run("kind "+test.kind+"/"+test.theme, func(t *testing.T) {
+			response, data, result := preview(test.theme, test.kind)
+			require.Equal(t, http.StatusOK, response.Code)
+			assert.Equal(t, true, result["success"])
+			assert.Equal(t, "html", data.Format)
+			for _, expected := range test.contains {
+				assert.Contains(t, data.Content, expected)
+			}
+		})
+	}
+
+	response, data, result := preview(common.EmailThemePlain, "activation")
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, true, result["success"])
+	assert.Equal(t, "text", data.Format)
+	assert.Contains(t, data.Content, "Continue signup")
+	assert.Contains(t, data.Content, "123456")
+
+	response, _, result = preview(common.EmailThemeBarebone, "unknown")
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, false, result["success"])
+	assert.Equal(t, "Unsupported email template", result["message_key"])
+
+	// Ensure the invalid-kind check above does not reuse response.
+	response, _, result = preview("unknown")
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, false, result["success"])
+	assert.Equal(t, "Unsupported email theme", result["message_key"])
+
 	for _, theme := range []string{"", "Plain", "neon"} {
 		t.Run("rejects "+theme, func(t *testing.T) {
 			response, _, result := preview(theme)
@@ -738,8 +797,148 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 		})
 	}
 
-	response, _, result := preview("unknown")
-	assert.Equal(t, http.StatusOK, response.Code)
-	assert.Equal(t, false, result["success"])
-	assert.Equal(t, "Unsupported email theme", result["message_key"])
+	common.Footer = "<p>Custom footer for preview</p>"
+	response, data, result = preview(common.EmailThemeBarebone, "welcome")
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, true, result["success"])
+	assert.Contains(t, data.Content, "<p>Custom footer for preview</p>")
+	assert.NotContains(t, data.Content, "&copy; Preview")
+
+	response, data, result = preview(common.EmailThemePlain, "password_reset")
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, true, result["success"])
+	assert.Contains(t, data.Content, "Custom footer for preview")
+	assert.NotContains(t, data.Content, "&copy; Preview")
+}
+
+func TestRegistrationSendsWelcomeEmailOnlyAfterSuccess(t *testing.T) {
+	_ = setupManageUserTestDB(t)
+	const email = "welcome@example.org"
+	register, password, verification := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled
+	previousName := common.SystemName
+	common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = true, true, true
+	common.SystemName = "New API"
+	t.Cleanup(func() {
+		common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = register, password, verification
+		common.SystemName = previousName
+		common.DeleteKey(email, common.EmailVerificationPurpose)
+	})
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.org"})
+
+	type deliveredEmail struct {
+		To      []string
+		Subject string
+		Text    string
+	}
+	var delivered []deliveredEmail
+	http.DefaultTransport = emailHTTPTransport(func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			To      []string `json:"to"`
+			Subject string   `json:"subject"`
+			HTML    *string  `json:"html"`
+			Text    *string  `json:"text"`
+		}
+		if err := common.DecodeJson(req.Body, &body); err != nil {
+			return nil, err
+		}
+		if body.HTML != nil || body.Text == nil {
+			return nil, errors.New("expected a plain text email")
+		}
+		delivered = append(delivered, deliveredEmail{To: body.To, Subject: body.Subject, Text: *body.Text})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"welcome"}`)), Header: make(http.Header)}, nil
+	})
+
+	engine := gin.New()
+	engine.POST("/api/user/register", Register)
+	registerRequest := func(verificationCode string) *httptest.ResponseRecorder {
+		body, err := common.Marshal(model.User{Username: "welcome", Password: "Test-password-123", Email: email, VerificationCode: verificationCode})
+		require.NoError(t, err)
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/api/user/register", strings.NewReader(string(body)))
+		request.Header.Set("Accept-Language", "en")
+		engine.ServeHTTP(rec, request)
+		return rec
+	}
+
+	const code = "a1b2c3"
+	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
+	rec := registerRequest("wrong1")
+	assert.Contains(t, rec.Body.String(), `"message_key":"Verification code is incorrect or has expired"`)
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	assert.Empty(t, delivered, "failed registration must not send a welcome email")
+
+	rec = registerRequest(code)
+	require.JSONEq(t, `{"success":true,"message":""}`, rec.Body.String())
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	require.Len(t, delivered, 1)
+	assert.Equal(t, []string{email}, delivered[0].To)
+	assert.Equal(t, i18n.Translate(i18n.LangEn, i18n.MsgEmailWelcomeSubject, map[string]any{"SystemName": "New API"}), delivered[0].Subject)
+	assert.Contains(t, delivered[0].Text, "Welcome to New API")
+	assert.NotContains(t, delivered[0].Text, code, "the welcome email must not include the registration code")
+
+	rec = registerRequest(code)
+	assert.Contains(t, rec.Body.String(), `"message_key":"Verification code is incorrect or has expired"`)
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	assert.Len(t, delivered, 1, "a failed replay must not send another welcome email")
+}
+
+func TestOAuthNewUserSendsWelcomeEmailOnlyForNewUsers(t *testing.T) {
+	_ = setupManageUserTestDB(t)
+	previousRegister, previousName, previousServer := common.RegisterEnabled, common.SystemName, system_setting.ServerAddress
+	common.RegisterEnabled = true
+	common.SystemName = "New API"
+	system_setting.ServerAddress = "https://gateway.example"
+	t.Cleanup(func() {
+		common.RegisterEnabled, common.SystemName, system_setting.ServerAddress = previousRegister, previousName, previousServer
+	})
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "sender@example.org"})
+
+	type deliveredEmail struct {
+		To      []string
+		Subject string
+		Text    string
+	}
+	var delivered []deliveredEmail
+	http.DefaultTransport = emailHTTPTransport(func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			To      []string `json:"to"`
+			Subject string   `json:"subject"`
+			HTML    *string  `json:"html"`
+			Text    *string  `json:"text"`
+		}
+		if err := common.DecodeJson(req.Body, &body); err != nil {
+			return nil, err
+		}
+		if body.HTML != nil || body.Text == nil {
+			return nil, errors.New("expected a plain text email")
+		}
+		delivered = append(delivered, deliveredEmail{To: body.To, Subject: body.Subject, Text: *body.Text})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"welcome"}`)), Header: make(http.Header)}, nil
+	})
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	ctx.Request.Header.Set("Accept-Language", "en")
+	provider := &oauth.GitHubProvider{}
+	newUser := &oauth.OAuthUser{ProviderUserID: "welcome-oauth-1", Username: "welcome-oauth", Email: "Welcome.OAuth@Example.com"}
+	created, _, err := findOrCreateOAuthUser(ctx, provider, newUser, &oauth.OAuthToken{}, "")
+	require.NoError(t, err)
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	require.Len(t, delivered, 1)
+	assert.Equal(t, []string{"welcome.oauth@example.com"}, delivered[0].To)
+	assert.Equal(t, i18n.Translate(i18n.LangEn, i18n.MsgEmailWelcomeSubject, map[string]any{"SystemName": "New API"}), delivered[0].Subject)
+	assert.Contains(t, delivered[0].Text, "Welcome to New API")
+
+	existing, _, err := findOrCreateOAuthUser(ctx, provider, newUser, &oauth.OAuthToken{}, "")
+	require.NoError(t, err)
+	assert.Equal(t, created.Id, existing.Id)
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	assert.Len(t, delivered, 1, "an existing OAuth user must not receive a welcome email")
+
+	noEmailUser := &oauth.OAuthUser{ProviderUserID: "welcome-oauth-2", Username: "welcome-oauth-no-email"}
+	createdWithoutEmail, _, err := findOrCreateOAuthUser(ctx, provider, noEmailUser, &oauth.OAuthToken{}, "")
+	require.NoError(t, err)
+	assert.Empty(t, createdWithoutEmail.Email)
+	require.NoError(t, WaitForAccountEmails(t.Context()))
+	assert.Len(t, delivered, 1, "an OAuth user without an email must not receive a welcome email")
 }

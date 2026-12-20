@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -253,6 +252,31 @@ func dispatchAccountEmail(c *gin.Context, email string, deliver func(email, lang
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 }
 
+// Send a welcome message after a successful registration without blocking or
+// failing the response. It shares the account email worker budget so shutdown
+// and tests can drain it with WaitForAccountEmails.
+func dispatchWelcomeEmail(email, lang, requestID string) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return
+	}
+	if !accountEmailSlots.TryAcquire(1) {
+		common.SysError(common.LogText("Welcome email skipped: too many pending account emails (request %s)", requestID))
+		return
+	}
+	go func() {
+		defer accountEmailSlots.Release(1)
+		defer func() {
+			if recover() != nil {
+				common.SysError(common.LogText("Welcome email worker panicked (request %s)", requestID))
+			}
+		}()
+		if err := service.SendWelcomeEmail(email, lang); err != nil {
+			common.SysError(common.LogText("Welcome email delivery failed (request %s, error %T)", requestID, err))
+		}
+	}()
+}
+
 func SendEmailVerification(c *gin.Context) {
 	requireEmail, err := passwordRegistrationPolicy()
 	if err != nil {
@@ -285,16 +309,13 @@ func deliverRegistrationEmail(email, lang, requestID string) {
 		return
 	}
 	common.OptionMapRWMutex.RLock()
-	systemName := map[string]any{"SystemName": common.SystemName}
+	systemName := common.SystemName
+	serverAddress := system_setting.ServerAddress
 	common.OptionMapRWMutex.RUnlock()
 	code := common.GenerateVerificationCode(6)
-	subject := i18n.Translate(lang, i18n.MsgEmailVerificationSubject, systemName)
-	content := fmt.Sprintf(`<p>%s</p><p>%s</p><p class="email-muted">%s</p>`,
-		i18n.Translate(lang, i18n.MsgEmailVerificationGreeting, systemName),
-		i18n.Translate(lang, i18n.MsgEmailVerificationCode, map[string]any{"Code": code}),
-		i18n.Translate(lang, i18n.MsgEmailVerificationValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
+	data := service.BuildActivationEmailData(lang, systemName, serverAddress, email, code, common.VerificationValidMinutes)
 	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
-	if err := common.SendEmail(subject, email, content); err != nil {
+	if err := common.SendTemplatedEmail(email, data); err != nil {
 		// A later delivery may already have replaced this code.
 		common.ConsumeCodeWithKey(email, code, common.EmailVerificationPurpose)
 		common.SysError(common.LogText("Registration email delivery failed (request %s, error %T)", requestID, err))
@@ -327,7 +348,7 @@ func deliverPasswordResetEmail(email, lang, requestID string) {
 	}
 	common.OptionMapRWMutex.RLock()
 	enabled, serverAddress := common.PasswordLoginEnabled, system_setting.ServerAddress
-	systemName := map[string]any{"SystemName": common.SystemName}
+	systemName := common.SystemName
 	common.OptionMapRWMutex.RUnlock()
 	if !enabled {
 		return
@@ -337,18 +358,10 @@ func deliverPasswordResetEmail(email, lang, requestID string) {
 	}
 	code := common.GenerateVerificationCode(0)
 	link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", serverAddress, url.QueryEscape(storedEmail), url.QueryEscape(code))
-	linkParams := map[string]any{"Link": link}
-	subject := i18n.Translate(lang, i18n.MsgEmailPasswordResetSubject, systemName)
-	content := fmt.Sprintf(`<p>%s</p><p>%s</p><p class="email-action"><a class="email-action-link" href="%s">%s</a></p><p class="email-muted">%s</p><p class="email-muted">%s</p>`,
-		i18n.Translate(lang, i18n.MsgEmailPasswordResetGreeting, systemName),
-		i18n.Translate(lang, i18n.MsgEmailPasswordResetLink),
-		html.EscapeString(link),
-		html.EscapeString(i18n.Translate(lang, i18n.MsgEmailPasswordResetAction)),
-		i18n.Translate(lang, i18n.MsgEmailPasswordResetLinkFallback, linkParams),
-		i18n.Translate(lang, i18n.MsgEmailPasswordResetValidity, map[string]any{"Minutes": common.VerificationValidMinutes}))
+	data := service.BuildPasswordResetEmailData(lang, systemName, link, common.VerificationValidMinutes)
 	// Keep the mailbox spelling on file for delivery, including legacy mixed-case local parts.
 	common.RegisterVerificationCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
-	if err := common.SendEmail(subject, strings.TrimSpace(user.Email), content); err != nil {
+	if err := common.SendTemplatedEmail(strings.TrimSpace(user.Email), data); err != nil {
 		common.ConsumeCodeWithKey(storedEmail, code, common.PasswordResetPurpose)
 		common.SysError(common.LogText("Password reset email delivery failed (request %s, error %T)", requestID, err))
 	}
