@@ -575,6 +575,9 @@ func findOrCreateOAuthUser(c *gin.Context, provider oauth.Provider, oauthUser *o
 		// Perform post-transaction tasks
 		user.FinalizeOAuthUserCreation(inviterId)
 	}
+	if user.Email != "" {
+		dispatchWelcomeEmail(user.Email, i18n.StatedLang(c), c.GetString(common.RequestIdKey))
+	}
 
 	return user, nil, nil
 }

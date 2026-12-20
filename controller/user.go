@@ -346,6 +346,9 @@ func Register(c *gin.Context) {
 			return
 		}
 	}
+	if verifiedEmail != "" {
+		dispatchWelcomeEmail(verifiedEmail, i18n.StatedLang(c), c.GetString(common.RequestIdKey))
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

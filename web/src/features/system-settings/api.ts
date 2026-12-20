@@ -19,6 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  EmailThemeId,
+  EmailThemePreviewKind,
+  EmailThemePreviewResponse,
   FetchUpstreamRatiosRequest,
   LogCleanupTask,
   SystemOptionsResponse,
@@ -113,6 +116,19 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
   const res = await api.post<UpstreamRatiosResponse>(
     '/api/ratio_sync/fetch',
     request
+  )
+  return res.data
+}
+
+export async function getEmailThemePreview(
+  theme: EmailThemeId,
+  kind: EmailThemePreviewKind
+) {
+  const res = await api.get<EmailThemePreviewResponse>(
+    '/api/option/email_theme_preview',
+    {
+      params: { theme, kind },
+    }
   )
   return res.data
 }

@@ -28,6 +28,7 @@ import { NoticeSection } from '../maintenance/notice-section'
 import { SidebarModulesSection } from '../maintenance/sidebar-modules-section'
 import type { SiteSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
+import { EmailThemeSection } from './email-theme-section'
 
 const SITE_SECTIONS = [
   {
@@ -90,6 +91,13 @@ const SITE_SECTIONS = [
         />
       )
     },
+  },
+  {
+    id: 'email-theme',
+    titleKey: 'Email Theme',
+    build: (settings: SiteSettings) => (
+      <EmailThemeSection defaultValue={settings.EmailTheme} />
+    ),
   },
 ] as const
 
