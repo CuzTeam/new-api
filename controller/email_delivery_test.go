@@ -708,18 +708,22 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 			assert.Equal(t, test.theme, data.Theme)
 			assert.Equal(t, test.format, data.Format)
 			if test.plain {
-				assert.Contains(t, data.Content, "verify your email address")
-				assert.Contains(t, data.Content, "123456")
+				assert.Contains(t, data.Content, "Someone has requested a link to change your password")
+				assert.Contains(t, data.Content, "Reset password (https://example.com/reset-password)")
+				assert.Contains(t, data.Content, "<b>Preview & Co</b>")
 				assert.NotContains(t, data.Content, "<p>")
-				assert.NotContains(t, data.Content, "<strong>")
+				assert.NotContains(t, data.Content, "<a ")
+				assert.NotContains(t, data.Content, ".email-action")
 				assert.NotContains(t, data.Content, "<!DOCTYPE html>")
 				return
 			}
 			assert.True(t, strings.HasPrefix(data.Content, "<!DOCTYPE html>"))
-			assert.Contains(t, data.Content, "Verify your email address")
-			assert.Contains(t, data.Content, "<p><strong>123456</strong></p>")
+			assert.Contains(t, data.Content, "Reset your password")
+			assert.Contains(t, data.Content, `class="email-action"`)
+			assert.Contains(t, data.Content, `href="https://example.com/reset-password"`)
 			assert.Contains(t, data.Content, "&lt;b&gt;Preview &amp; Co&lt;/b&gt;")
 			assert.Contains(t, data.Content, `<img src="https://cdn.example.com/logo.png?a=1&amp;b=2"`)
+			assert.Contains(t, data.Content, ".email-action a{")
 			assert.Contains(t, data.Content, "&copy;")
 		})
 	}

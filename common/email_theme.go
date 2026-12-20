@@ -1,6 +1,7 @@
 package common
 
 import (
+	"fmt"
 	"html"
 	"net/url"
 	"slices"
@@ -56,18 +57,17 @@ func RenderEmail(theme, subject, content, systemName, logo string) (format strin
 
 func renderThemedEmailHTML(theme, subject, content, systemName, logo string) string {
 	escapedSubject := html.EscapeString(subject)
-	escapedName := html.EscapeString(systemName)
 	switch ResolveEmailTheme(theme) {
 	case EmailThemeBarebone:
-		return renderBareboneEmail(escapedSubject, content, escapedName, logo)
+		return renderBareboneEmail(escapedSubject, content, systemName, logo)
 	case EmailThemeMatte:
-		return renderMatteEmail(escapedSubject, content, escapedName, logo)
+		return renderMatteEmail(escapedSubject, content, systemName, logo)
 	case EmailThemeProtocol:
-		return renderProtocolEmail(escapedSubject, content, escapedName, logo)
+		return renderProtocolEmail(escapedSubject, content, systemName, logo)
 	case EmailThemeStudio:
-		return renderStudioEmail(escapedSubject, content, escapedName, logo)
+		return renderStudioEmail(escapedSubject, content, systemName, logo)
 	default:
-		return renderBareboneEmail(escapedSubject, content, escapedName, logo)
+		return renderBareboneEmail(escapedSubject, content, systemName, logo)
 	}
 }
 
@@ -87,295 +87,271 @@ func sanitizedEmailLogoURL(raw string) string {
 	return parsed.String()
 }
 
-// emailLogoImage renders a logo only for an http/https URL. alt must already be
-// HTML-escaped.
 func emailLogoImage(logo, alt, style string) string {
 	logoURL := sanitizedEmailLogoURL(logo)
 	if logoURL == "" {
 		return ""
 	}
-	return `<img src="` + html.EscapeString(logoURL) + `" alt="` + alt + `" style="` + style + `">`
+	return `<img src="` + html.EscapeString(logoURL) + `" alt="` + html.EscapeString(alt) + `" style="` + style + `">`
 }
 
-// emailBrandMark shows the logo when it is a valid http/https URL, otherwise
-// the brand name. systemName must already be HTML-escaped.
-func emailBrandMark(logo, systemName, logoStyle, nameStyle string) string {
-	if image := emailLogoImage(logo, systemName, logoStyle); image != "" {
+func emailInitialMark(name string, size int, background, color, radius, border string) string {
+	initial := "•"
+	trimmed := strings.TrimSpace(name)
+	if trimmed != "" {
+		if r, _ := utf8.DecodeRuneInString(trimmed); r != utf8.RuneError {
+			initial = strings.ToUpper(string(r))
+		}
+	}
+	fontSize := max(12, size/2)
+	return fmt.Sprintf(
+		`<span style="display:inline-block;width:%dpx;height:%dpx;line-height:%dpx;text-align:center;vertical-align:middle;background-color:%s;color:%s;border-radius:%s;border:%s;font-family:Arial,Helvetica,sans-serif;font-size:%dpx;font-weight:700;text-decoration:none;">%s</span>`,
+		size, size, size, background, color, radius, border, fontSize, html.EscapeString(initial),
+	)
+}
+
+func emailBrandIcon(logo, systemName string, size int, imageStyle, background, color, radius, border string) string {
+	if image := emailLogoImage(logo, systemName, imageStyle); image != "" {
 		return image
 	}
-	return `<span style="` + nameStyle + `">` + systemName + `</span>`
+	return emailInitialMark(systemName, size, background, color, radius, border)
 }
 
-// Barebone is the minimal white layout: a white shell on a #F3F4F6 page, a
-// white header, a rounded #F3F4F6 content panel and a white footer.
-func renderBareboneEmail(subject, content, systemName, logo string) string {
-	header := emailBrandMark(
-		logo,
-		systemName,
-		"display:block;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;",
-		"font-size:20px;font-weight:bold;color:#14171E;text-decoration:none;",
-	)
-	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html>
+func emailBrandLockup(logo, systemName string, size int, imageStyle, textStyle, background, color, radius, border string) string {
+	if image := emailLogoImage(logo, systemName, imageStyle); image != "" {
+		return image
+	}
+	return emailInitialMark(systemName, size, background, color, radius, border) +
+		`<span style="` + textStyle + `">` + html.EscapeString(systemName) + `</span>`
+}
+
+func emailDocumentHead(subject, css string) string {
+	return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>`)
-	b.WriteString(subject)
-	b.WriteString(`</title>
-<style>a,a:link,a:visited{color:#14171E;text-decoration:underline;}</style>
-</head>
-<body style="margin:0;padding:0;background-color:#F3F4F6;color:#14171E;font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">`)
-	b.WriteString(subject)
-	b.WriteString(`</div>
+<title>` + subject + `</title>
+<style>` + css + `</style>
+</head>`
+}
+
+func emailPreviewText(subject string) string {
+	return `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">` + subject + `</div>`
+}
+
+// The layouts follow the password-reset emails of the react.email theme
+// gallery: Barebone (light centered card), Matte (green editorial card),
+// Protocol (dark technical panel), Studio (centered light editorial panel).
+func renderBareboneEmail(subject, content, systemName, logo string) string {
+	name := html.EscapeString(systemName)
+	headerMark := emailBrandIcon(
+		logo, systemName, 24,
+		"display:block;width:auto;max-width:140px;max-height:28px;border:0;outline:none;text-decoration:none;",
+		"#14171E", "#FFFFFF", "6px", "none",
+	)
+	contentMark := emailBrandIcon(
+		logo, systemName, 48,
+		"display:block;width:auto;max-width:180px;max-height:64px;margin:0 auto;border:0;outline:none;text-decoration:none;",
+		"#14171E", "#FFFFFF", "12px", "none",
+	)
+	css := `
+body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+table{border-collapse:collapse;}
+img{border:0;outline:none;text-decoration:none;}
+p{margin:0 0 18px 0;}
+a{color:#14171E;text-decoration:underline;}
+strong{font-size:20px;letter-spacing:2px;color:#14171E;}
+.email-action{margin:28px 0 28px 0;}
+.email-action a{display:inline-block;background-color:#14171E;color:#FFFFFF;text-decoration:none;font-family:Inter,Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;font-weight:600;padding:14px 28px;border-radius:8px;}
+.email-muted{font-size:13px;line-height:20px;color:#7B7D81;margin:0 0 12px 0;}
+`
+	return emailDocumentHead(subject, css) + `
+<body style="margin:0;padding:0;background-color:#F3F4F6;color:#14171E;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
+` + emailPreviewText(subject) + `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F3F4F6;">
 <tr>
 <td align="center" style="padding:32px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#FFFFFF;border-radius:8px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#FFFFFF;">
 <tr>
-<td style="padding:32px 40px;background-color:#FFFFFF;border-bottom:1px solid #F3F4F6;">
-`)
-	b.WriteString(header)
-	b.WriteString(`
+<td style="padding:16px 24px 14px 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td align="left" valign="middle">` + headerMark + `</td>
+<td align="right" valign="middle" style="font-size:13px;line-height:20px;color:#7B7D81;">` + name + `</td>
+</tr>
+</table>
 </td>
 </tr>
 <tr>
-<td style="padding:24px;background-color:#FFFFFF;">
+<td style="padding:0 20px 24px 20px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F3F4F6;border-radius:8px;">
 <tr>
-<td style="padding:36px 40px;font-size:15px;line-height:26px;color:#43454B;">
-`)
-	b.WriteString(content)
-	b.WriteString(`
+<td align="center" style="padding:48px 40px 56px 40px;">
+` + contentMark + `
+<div style="height:20px;line-height:20px;font-size:0;">&nbsp;</div>
+<h1 style="margin:0 0 20px 0;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-0.08px;color:#14171E;">` + subject + `</h1>
+<div style="font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:26px;color:#43454B;text-align:center;">` + content + `</div>
 </td>
 </tr>
 </table>
 </td>
 </tr>
 <tr>
-<td style="padding:24px 40px;background-color:#FFFFFF;font-size:13px;line-height:20px;color:#43454B;border-radius:0 0 8px 8px;">
-&copy; `)
-	b.WriteString(systemName)
-	b.WriteString(`
-</td>
+<td align="center" style="padding:4px 24px 28px 24px;font-size:12px;line-height:18px;color:#7B7D81;">&copy; ` + name + `</td>
 </tr>
 </table>
 </td>
 </tr>
 </table>
 </body>
-</html>`)
-	return b.String()
+</html>`
 }
 
-// Matte is a quiet light canvas with a white card, a soft green rule and green
-// typography.
 func renderMatteEmail(subject, content, systemName, logo string) string {
-	header := emailBrandMark(
-		logo,
-		systemName,
-		"display:block;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:0 0 20px 0;",
-		"font-size:13px;font-weight:bold;letter-spacing:1.5px;text-transform:uppercase;color:#194A07;",
+	name := html.EscapeString(systemName)
+	mark := emailBrandLockup(
+		logo, systemName, 52,
+		"display:block;width:auto;max-width:180px;max-height:112px;border:0;outline:none;text-decoration:none;",
+		"margin-left:14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#194A07;",
+		"#103B05", "#FFFFFF", "0", "none",
 	)
-	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>`)
-	b.WriteString(subject)
-	b.WriteString(`</title>
-<style>a,a:link,a:visited{color:#103B05;text-decoration:underline;font-weight:600;}</style>
-</head>
+	css := `
+body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+table{border-collapse:collapse;}
+img{border:0;outline:none;text-decoration:none;}
+p{margin:0 0 16px 0;}
+a{color:#103B05;text-decoration:underline;}
+strong{font-size:22px;letter-spacing:1px;color:#103B05;}
+.email-action{margin:28px 0 26px 0;}
+.email-action a{display:inline-block;background-color:#103B05;color:#FFFFFF;text-decoration:none;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;font-weight:500;padding:14px 20px;border-radius:0;}
+.email-muted{font-size:12px;line-height:18px;color:#869C7F;margin:0 0 10px 0;}
+`
+	return emailDocumentHead(subject, css) + `
 <body style="margin:0;padding:0;background-color:#FBFCFB;color:#194A07;font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">`)
-	b.WriteString(subject)
-	b.WriteString(`</div>
+` + emailPreviewText(subject) + `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FBFCFB;">
 <tr>
-<td align="center" style="padding:48px 20px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#FFFFFF;border:1px solid #D8E1D4;border-radius:8px;">
+<td align="center" style="padding:64px 16px 24px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#FFFFFF;border:1px solid #D8E1D4;border-radius:8px;box-shadow:0px 27px 16px 0px rgba(193,195,193,0.05),0px 12px 12px 0px rgba(193,195,193,0.09),0px 3px 7px 0px rgba(193,195,193,0.10);">
 <tr>
-<td style="padding:36px 40px 0 40px;background-color:#FFFFFF;">
-`)
-	b.WriteString(header)
-	b.WriteString(`</td>
+<td style="padding:56px 40px 0 40px;">` + mark + `</td>
 </tr>
 <tr>
-<td style="padding:0 40px 8px 40px;background-color:#FFFFFF;font-size:26px;line-height:34px;font-weight:bold;color:#103B05;">
-`)
-	b.WriteString(subject)
-	b.WriteString(`</td>
-</tr>
-<tr>
-<td style="padding:0 40px 32px 40px;background-color:#FFFFFF;">
-<div style="height:1px;background-color:#D8E1D4;font-size:0;line-height:0;">&nbsp;</div>
+<td style="padding:32px 40px 0 40px;">
+<h1 style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:48px;line-height:52px;font-weight:400;letter-spacing:-1.44px;color:#103B05;">` + subject + `</h1>
 </td>
 </tr>
 <tr>
-<td style="padding:24px 40px 36px 40px;background-color:#FFFFFF;font-size:15px;line-height:26px;color:#194A07;">
-`)
-	b.WriteString(content)
-	b.WriteString(`</td>
+<td style="padding:18px 40px 56px 40px;font-size:14px;line-height:22px;color:#194A07;">` + content + `</td>
 </tr>
 <tr>
-<td style="padding:22px 40px;background-color:#FFFFFF;border-top:1px solid #D8E1D4;border-radius:0 0 8px 8px;font-size:13px;line-height:20px;color:#869C7F;">
-&copy; `)
-	b.WriteString(systemName)
-	b.WriteString(`</td>
+<td style="padding:28px 40px 40px 40px;border-top:1px solid #D8E1D4;font-size:12px;line-height:18px;color:#869C7F;">&copy; ` + name + `</td>
 </tr>
 </table>
 </td>
 </tr>
 </table>
 </body>
-</html>`)
-	return b.String()
+</html>`
 }
 
-// Protocol is the dark technical layout: an almost-black canvas and container,
-// uppercase letterspaced accents, muted rules and high-contrast type.
 func renderProtocolEmail(subject, content, systemName, logo string) string {
-	header := emailBrandMark(
-		logo,
-		systemName,
-		"display:block;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:0 0 20px 0;",
-		"font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#FFFFFF;",
+	name := html.EscapeString(systemName)
+	headerMark := emailBrandLockup(
+		logo, systemName, 32,
+		"display:block;width:auto;max-width:160px;max-height:44px;background-color:#FFFFFF;padding:6px;border:0;outline:none;text-decoration:none;",
+		"margin-left:14px;font-family:Inter,Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;font-weight:500;letter-spacing:1.5px;text-transform:uppercase;color:#FFFFFF;",
+		"#131313", "#FFFFFF", "0", "1px solid #4A4A4A",
 	)
-	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>`)
-	b.WriteString(subject)
-	b.WriteString(`</title>
-<style>a,a:link,a:visited{color:#FFFFFF;text-decoration:underline;}</style>
-</head>
-<body style="margin:0;padding:0;background-color:#212121;color:#C4C4C4;font-family:Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">`)
-	b.WriteString(subject)
-	b.WriteString(`</div>
+	css := `
+body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+table{border-collapse:collapse;}
+img{border:0;outline:none;text-decoration:none;}
+p{margin:0 0 18px 0;}
+a{color:#FFFFFF;text-decoration:underline;}
+strong{font-size:22px;letter-spacing:2px;color:#FFFFFF;}
+.email-action{margin:32px 0 0 0;}
+.email-action a{display:inline-block;background-color:#FFFFFF;color:#131313;text-decoration:none;font-family:Inter,Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;font-weight:500;padding:14px 20px;border-radius:0;}
+.email-muted{font-size:13px;line-height:20px;color:#818181;margin:18px 0 0 0;}
+`
+	return emailDocumentHead(subject, css) + `
+<body style="margin:0;padding:0;background-color:#212121;color:#C4C4C4;font-family:Inter,Arial,Helvetica,sans-serif;">
+` + emailPreviewText(subject) + `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#212121;">
 <tr>
-<td align="center" style="padding:40px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#131313;border:1px solid #2B2B2B;">
+<td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#131313;">
 <tr>
-<td style="padding:36px 40px 28px 40px;background-color:#131313;">
-`)
-	b.WriteString(header)
-	b.WriteString(`</td>
+<td style="padding:24px 24px 0 24px;">` + headerMark + `</td>
 </tr>
 <tr>
-<td style="padding:0 40px 28px 40px;background-color:#131313;font-size:24px;line-height:32px;font-weight:bold;letter-spacing:1.5px;text-transform:uppercase;color:#FFFFFF;">
-`)
-	b.WriteString(subject)
-	b.WriteString(`</td>
-</tr>
-<tr>
-<td style="padding:0 40px;background-color:#131313;font-size:0;line-height:0;">
-<div style="height:1px;background-color:#2B2B2B;">&nbsp;</div>
+<td style="padding:64px 24px 0 24px;">
+<h1 style="margin:0;font-family:'IBM Plex Sans Condensed','Arial Narrow',Arial,sans-serif;font-size:52px;line-height:52px;font-weight:500;letter-spacing:0.4px;color:#FFFFFF;text-transform:uppercase;">` + subject + `</h1>
 </td>
 </tr>
 <tr>
-<td style="padding:32px 40px 36px 40px;background-color:#131313;font-size:14px;line-height:25px;color:#C4C4C4;">
-`)
-	b.WriteString(content)
-	b.WriteString(`</td>
+<td style="padding:28px 24px 56px 24px;font-size:14px;line-height:22px;color:#C4C4C4;">` + content + `</td>
 </tr>
 <tr>
-<td style="padding:0 40px;background-color:#131313;font-size:0;line-height:0;">
-<div style="height:1px;background-color:#2B2B2B;">&nbsp;</div>
+<td style="padding:24px 24px 40px 24px;border-top:1px solid #2B2B2B;font-size:12px;line-height:18px;color:#818181;">
+<div style="margin:0 0 8px 0;font-size:11px;line-height:16px;letter-spacing:1.5px;text-transform:uppercase;color:#FFFFFF;">` + name + `</div>
+&copy; ` + name + `
 </td>
-</tr>
-<tr>
-<td style="padding:22px 40px;background-color:#131313;font-size:11px;line-height:18px;letter-spacing:1.5px;text-transform:uppercase;color:#818181;">
-&copy; `)
-	b.WriteString(systemName)
-	b.WriteString(`</td>
 </tr>
 </table>
 </td>
 </tr>
 </table>
 </body>
-</html>`)
-	return b.String()
+</html>`
 }
 
-// Studio is a soft gray-blue editorial layout: a #DCE1E4 canvas, a centered
-// #F6F6F6 card with a white content block and neutral sans typography.
 func renderStudioEmail(subject, content, systemName, logo string) string {
-	header := emailLogoImage(
-		logo,
-		systemName,
-		"display:block;max-width:160px;height:auto;border:0;outline:none;text-decoration:none;margin:0 0 18px 0;",
-	) + `<div style="font-size:12px;font-weight:bold;letter-spacing:2px;text-transform:uppercase;color:#726A6A;">` + systemName + `</div>`
-	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
-<title>`)
-	b.WriteString(subject)
-	b.WriteString(`</title>
-<style>a,a:link,a:visited{color:#332C2C;text-decoration:underline;}</style>
-</head>
-<body style="margin:0;padding:0;background-color:#DCE1E4;color:#332C2C;font-family:Inter,Geist,Arial,Helvetica,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">`)
-	b.WriteString(subject)
-	b.WriteString(`</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#DCE1E4;">
+	name := html.EscapeString(systemName)
+	headerMark := emailBrandLockup(
+		logo, systemName, 36,
+		"display:block;width:auto;max-width:180px;max-height:56px;border:0;outline:none;text-decoration:none;",
+		"margin-left:12px;font-family:Geist,Inter,Arial,Helvetica,sans-serif;font-size:18px;line-height:24px;font-weight:500;letter-spacing:-0.4px;color:#332C2C;",
+		"#FFFFFF", "#332C2C", "999px", "1px solid #E8E9E9",
+	)
+	css := `
+body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+table{border-collapse:collapse;}
+img{border:0;outline:none;text-decoration:none;}
+p{margin:0 0 16px 0;}
+a{color:#332C2C;text-decoration:underline;}
+strong{font-size:20px;letter-spacing:1px;color:#332C2C;}
+.email-action{margin:28px 0 0 0;}
+.email-action a{display:inline-block;background-color:#FFFFFF;color:#1F2222;text-decoration:none;font-family:Inter,Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;font-weight:500;padding:12px 20px;border:1px solid #E8E9E9;border-radius:8px;box-shadow:0px 7px 2px 0px rgba(22,29,29,0),0px 5px 2px 0px rgba(22,29,29,0.01),0px 3px 2px 0px rgba(22,29,29,0.05),0px 1px 1px 0px rgba(22,29,29,0.09),0px 0px 1px 0px rgba(22,29,29,0.10);}
+.email-muted{font-size:12px;line-height:18px;color:#726A6A;margin:0 0 10px 0;}
+`
+	return emailDocumentHead(subject, css) + `
+<body style="margin:0;padding:0;background-color:#FFFFFF;color:#332C2C;font-family:Inter,Geist,Arial,Helvetica,sans-serif;">
+` + emailPreviewText(subject) + `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FFFFFF;">
 <tr>
-<td align="center" style="padding:48px 20px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#F6F6F6;border-radius:16px;">
+<td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;background-color:#FFFFFF;">
 <tr>
-<td style="padding:36px 36px 0 36px;background-color:#F6F6F6;">
-`)
-	b.WriteString(header)
-	b.WriteString(`</td>
+<td align="center" style="padding:56px 24px 0 24px;background-color:#F6F6F6;">` + headerMark + `</td>
 </tr>
 <tr>
-<td style="padding:0 36px 24px 36px;background-color:#F6F6F6;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-0.4px;color:#332C2C;">
-`)
-	b.WriteString(subject)
-	b.WriteString(`</td>
-</tr>
-<tr>
-<td style="padding:0 24px 24px 24px;background-color:#F6F6F6;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FFFFFF;border-radius:8px;">
-<tr>
-<td style="padding:32px 32px 36px 32px;background-color:#FFFFFF;font-size:16px;line-height:28px;color:#332C2C;">
-`)
-	b.WriteString(content)
-	b.WriteString(`
-</td>
-</tr>
-</table>
+<td align="center" style="padding:32px 24px 72px 24px;background-color:#F6F6F6;">
+<h1 style="margin:0 0 24px 0;font-family:Geist,Inter,Arial,Helvetica,sans-serif;font-size:40px;line-height:48px;font-weight:700;letter-spacing:-0.8px;color:#332C2C;">` + subject + `</h1>
+<div style="font-family:Inter,Arial,Helvetica,sans-serif;font-size:14px;line-height:22px;color:#726A6A;text-align:center;">` + content + `</div>
 </td>
 </tr>
 <tr>
-<td style="padding:0 36px 28px 36px;background-color:#F6F6F6;font-size:12px;line-height:18px;letter-spacing:0.6px;color:#A2A9AA;">
-&copy; `)
-	b.WriteString(systemName)
-	b.WriteString(`</td>
+<td align="center" style="padding:80px 24px;background-color:#FFFFFF;font-size:13px;line-height:20px;color:#726A6A;">&copy; ` + name + `</td>
 </tr>
 </table>
 </td>
 </tr>
 </table>
 </body>
-</html>`)
-	return b.String()
+</html>`
 }
 
 func emailHTMLToPlainText(content string) string {

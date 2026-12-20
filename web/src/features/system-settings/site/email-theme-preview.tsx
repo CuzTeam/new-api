@@ -54,14 +54,17 @@ export function EmailThemePreview(props: EmailThemePreviewProps) {
   let content: React.ReactNode
   if (previewQuery.isPending) {
     content = (
-      <LoadingState message={t('Loading preview...')} className='min-h-60' />
+      <LoadingState
+        message={t('Loading preview...')}
+        className='min-h-[600px]'
+      />
     )
   } else if (previewQuery.isError) {
     content = (
       <ErrorState
         title={t('Failed to load email preview')}
         onRetry={() => void previewQuery.refetch()}
-        className='min-h-60'
+        className='min-h-[600px]'
       />
     )
   } else if (previewQuery.data.format === 'html') {
@@ -70,14 +73,14 @@ export function EmailThemePreview(props: EmailThemePreviewProps) {
         title={t('Email preview')}
         srcDoc={previewQuery.data.content}
         sandbox=''
-        className='h-[480px] w-full rounded-lg border bg-white'
+        className='h-[780px] w-full rounded-lg border bg-white'
       />
     )
   } else {
     content = (
       <pre
         aria-label={t('Email preview')}
-        className='bg-muted/20 max-h-[480px] overflow-auto rounded-lg border p-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap'
+        className='bg-muted/20 h-[780px] overflow-auto rounded-lg border p-4 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap'
       >
         {previewQuery.data.content}
       </pre>
@@ -87,7 +90,7 @@ export function EmailThemePreview(props: EmailThemePreviewProps) {
   return (
     <SettingsCard
       title={t('Preview')}
-      description={t('Sample verification email')}
+      description={t('Sample password reset email')}
       className='shadow-none'
     >
       {content}

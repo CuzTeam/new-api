@@ -33,10 +33,10 @@ func TestRenderEmailThemes(t *testing.T) {
 		id      string
 		markers []string
 	}{
-		{EmailThemeBarebone, []string{"background-color:#F3F4F6;", "max-width:640px;background-color:#FFFFFF;border-radius:8px;", "color:#43454B;"}},
-		{EmailThemeMatte, []string{"background-color:#FBFCFB;", "border:1px solid #D8E1D4;border-radius:8px;", "color:#103B05;", "color:#194A07;", "color:#869C7F;"}},
-		{EmailThemeProtocol, []string{"background-color:#212121;", "background-color:#131313;", "color:#FFFFFF;", "color:#C4C4C4;", "color:#818181;", "background-color:#2B2B2B;"}},
-		{EmailThemeStudio, []string{"background-color:#DCE1E4;", "background-color:#F6F6F6;", "color:#332C2C;", "color:#726A6A;", "color:#A2A9AA;"}},
+		{EmailThemeBarebone, []string{"background-color:#F3F4F6;", "max-width:640px;background-color:#FFFFFF;", "padding:48px 40px 56px 40px;", "font-size:28px;", "background-color:#14171E;color:#FFFFFF;", "border-radius:8px;"}},
+		{EmailThemeMatte, []string{"background-color:#FBFCFB;", "border:1px solid #D8E1D4;border-radius:8px;", "font-size:48px;", "background-color:#103B05;color:#FFFFFF;", "padding:14px 20px;"}},
+		{EmailThemeProtocol, []string{"background-color:#212121;", "background-color:#131313;", "font-size:52px;", "text-transform:uppercase;", "background-color:#FFFFFF;color:#131313;", "border-top:1px solid #2B2B2B;"}},
+		{EmailThemeStudio, []string{"background-color:#F6F6F6;", "font-size:40px;", "background-color:#FFFFFF;color:#1F2222;", "border:1px solid #E8E9E9;", "padding:80px 24px;"}},
 	}
 	rendered := make(map[string]string, len(themes))
 	for _, theme := range themes {
@@ -51,7 +51,7 @@ func TestRenderEmailThemes(t *testing.T) {
 			assert.Contains(t, body, "<img ")
 			assert.Contains(t, body, "https://example.com/logo.png")
 			assert.Contains(t, body, "&copy; New API")
-			assert.Contains(t, body, "a,a:link,a:visited{color:")
+			assert.Contains(t, body, ".email-action a{")
 			for _, marker := range theme.markers {
 				assert.Contains(t, body, marker)
 			}
@@ -68,6 +68,16 @@ func TestRenderEmailThemes(t *testing.T) {
 			t.Errorf("themes %s and %s render the same document", theme, other)
 		}
 		seen[body] = theme
+	}
+}
+
+func TestRenderEmailThemesWithoutLogoUseBrandInitial(t *testing.T) {
+	for _, theme := range []string{EmailThemeBarebone, EmailThemeMatte, EmailThemeProtocol, EmailThemeStudio} {
+		t.Run(theme, func(t *testing.T) {
+			_, body := RenderEmail(theme, "Subject", "<p>Body</p>", "New API", "")
+			assert.NotContains(t, body, "<img")
+			assert.Contains(t, body, ">N</span>")
+		})
 	}
 }
 

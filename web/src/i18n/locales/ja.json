@@ -2168,7 +2168,7 @@
     "Plain text": "プレーンテキスト",
     "Loading preview...": "プレビューを読み込み中...",
     "Failed to load email preview": "メールプレビューを読み込めませんでした",
-    "Sample verification email": "確認メールのサンプル",
+    "Sample password reset email": "パスワードリセットメールのサンプル",
     "Unsupported email theme": "サポートされていないメールテーマ",
     "Email verification code is incorrect.": "メールの確認コードが正しくありません。",
     "Email verification for registration is disabled": "登録時のメール認証は無効です",

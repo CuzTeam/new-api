@@ -2168,7 +2168,7 @@
     "Plain text": "純文字",
     "Loading preview...": "正在載入預覽...",
     "Failed to load email preview": "載入郵件預覽失敗",
-    "Sample verification email": "驗證郵件範例",
+    "Sample password reset email": "密碼重設郵件範例",
     "Unsupported email theme": "不支援的郵件主題",
     "Email verification code is incorrect.": "信箱驗證碼不正確。",
     "Email verification for registration is disabled": "註冊時的電子郵件驗證已關閉",

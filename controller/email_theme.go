@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"fmt"
+	"html"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
@@ -25,8 +27,10 @@ func GetEmailThemePreview(c *gin.Context) {
 	systemName := common.SystemName
 	logo := common.Logo
 	common.OptionMapRWMutex.RUnlock()
-	const subject = "Verify your email address"
-	const content = `<p>Hello,</p><p>Please use the verification code below to verify your email address:</p><p><strong>123456</strong></p><p>This code expires in 10 minutes. If you did not request this email, you can ignore it.</p><p><a href="https://example.com/">Open the console</a></p>`
+	const subject = "Reset your password"
+	const resetLink = "https://example.com/reset-password"
+	content := fmt.Sprintf(`<p>Hello,</p><p>Someone has requested a link to change your password for your %s account, and you can do this through the button below.</p><p class="email-action"><a class="email-action-link" href="%s">Reset password</a></p><p class="email-muted">If the button does not work, copy this link into your browser:<br> %s</p><p class="email-muted">The reset link is valid for 10 minutes. If you did not request this, please ignore this email.</p>`,
+		html.EscapeString(systemName), resetLink, html.EscapeString(resetLink))
 	format, rendered := common.RenderEmail(theme, subject, content, systemName, logo)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

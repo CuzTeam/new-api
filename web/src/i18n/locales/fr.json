@@ -2168,7 +2168,7 @@
     "Plain text": "Texte brut",
     "Loading preview...": "Chargement de l’aperçu...",
     "Failed to load email preview": "Échec du chargement de l’aperçu de l’e-mail",
-    "Sample verification email": "Exemple d’e-mail de vérification",
+    "Sample password reset email": "Exemple d’e-mail de réinitialisation du mot de passe",
     "Unsupported email theme": "Thème d’e-mail non pris en charge",
     "Email verification code is incorrect.": "Le code de vérification par e-mail est incorrect.",
     "Email verification for registration is disabled": "La vérification par e-mail est désactivée pour les inscriptions",

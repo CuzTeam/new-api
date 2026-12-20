@@ -2168,7 +2168,7 @@
     "Plain text": "纯文本",
     "Loading preview...": "正在加载预览...",
     "Failed to load email preview": "加载邮件预览失败",
-    "Sample verification email": "验证邮件示例",
+    "Sample password reset email": "密码重置邮件示例",
     "Unsupported email theme": "不支持的邮件主题",
     "Email verification code is incorrect.": "邮箱验证码不正确。",
     "Email verification for registration is disabled": "注册邮箱验证已关闭",
