@@ -41,17 +41,33 @@ type PreviewResult = {
 }
 
 function mockPreviewApi(
-  preview: (theme: string, kind: string) => PreviewResult | Error
+  preview: (theme: string, kind: string, lang: string) => PreviewResult | Error
 ) {
   return vi
     .spyOn(api, 'get')
     .mockImplementation(async (url, config?: ApiRequestConfig) => {
+      const theme = String(config?.params?.theme ?? '')
+      const kind = String(config?.params?.kind ?? '')
+      const lang = String(config?.params?.lang ?? '')
+      if (url === '/api/option/email_theme_customization') {
+        return {
+          data: {
+            success: true,
+            message: '',
+            data: {
+              theme,
+              kind,
+              lang,
+              images: [],
+              texts: [],
+            },
+          },
+        }
+      }
       if (url !== '/api/option/email_theme_preview') {
         throw new Error(`Unexpected GET ${url}`)
       }
-      const theme = String(config?.params?.theme ?? '')
-      const kind = String(config?.params?.kind ?? '')
-      const result = preview(theme, kind)
+      const result = preview(theme, kind, lang)
       if (result instanceof Error) throw result
       return {
         data: {
@@ -112,7 +128,7 @@ async function renderSection(defaultValue = 'plain') {
       <RouterProvider router={router} />
     </QueryClientProvider>
   )
-  return router
+  return { router, client }
 }
 
 afterEach(() => {
@@ -126,7 +142,7 @@ describe('email theme settings', () => {
       content: 'Plain verification email',
     }))
 
-    await renderSection()
+    const { client } = await renderSection()
 
     expect(screen.getAllByRole('radio')).toHaveLength(5)
     expect(screen.getByRole('radio', { name: /^Plain/ })).toBeChecked()
@@ -148,6 +164,11 @@ describe('email theme settings', () => {
       )
     ).toBeVisible()
     expect(await screen.findByText('Plain verification email')).toBeVisible()
+    expect(
+      client.getQueryCache().find({
+        queryKey: ['email-theme-preview', 'plain', 'password_reset', 'en'],
+      })
+    ).toBeDefined()
   })
 
   it('switches the live preview between text and HTML when the theme changes', async () => {
@@ -166,7 +187,7 @@ describe('email theme settings', () => {
     expect(await screen.findByText('Plain verification email')).toBeVisible()
     expect(screen.queryByTitle('Email preview')).not.toBeInTheDocument()
     expect(get).toHaveBeenCalledWith('/api/option/email_theme_preview', {
-      params: { theme: 'plain', kind: 'password_reset' },
+      params: { theme: 'plain', kind: 'password_reset', lang: 'en' },
     })
 
     await user.click(screen.getByRole('radio', { name: 'Barebone' }))
@@ -177,7 +198,7 @@ describe('email theme settings', () => {
       '<html><body><p>Barebone verification</p></body></html>'
     )
     expect(get).toHaveBeenCalledWith('/api/option/email_theme_preview', {
-      params: { theme: 'barebone', kind: 'password_reset' },
+      params: { theme: 'barebone', kind: 'password_reset', lang: 'en' },
     })
   })
 
@@ -206,7 +227,7 @@ describe('email theme settings', () => {
       expect(screen.getByRole('tab', { name: label })).toBeVisible()
     }
     expect(get).toHaveBeenCalledWith('/api/option/email_theme_preview', {
-      params: { theme: 'plain', kind: 'password_reset' },
+      params: { theme: 'plain', kind: 'password_reset', lang: 'en' },
     })
 
     await user.click(screen.getByRole('tab', { name: 'Activation' }))
@@ -223,7 +244,7 @@ describe('email theme settings', () => {
       'false'
     )
     expect(get).toHaveBeenCalledWith('/api/option/email_theme_preview', {
-      params: { theme: 'plain', kind: 'activation' },
+      params: { theme: 'plain', kind: 'activation', lang: 'en' },
     })
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled()
@@ -233,7 +254,7 @@ describe('email theme settings', () => {
       await screen.findByText('activation preview for matte')
     ).toBeVisible()
     expect(get).toHaveBeenLastCalledWith('/api/option/email_theme_preview', {
-      params: { theme: 'matte', kind: 'activation' },
+      params: { theme: 'matte', kind: 'activation', lang: 'en' },
     })
     expect(put).not.toHaveBeenCalled()
   })
@@ -326,7 +347,7 @@ describe('email theme settings', () => {
     expect(screen.getByRole('radio', { name: /^Plain/ })).toBeChecked()
     expect(await screen.findByText('Plain verification email')).toBeVisible()
     expect(get).toHaveBeenCalledWith('/api/option/email_theme_preview', {
-      params: { theme: 'plain', kind: 'password_reset' },
+      params: { theme: 'plain', kind: 'password_reset', lang: 'en' },
     })
   })
 })

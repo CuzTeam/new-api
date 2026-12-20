@@ -166,6 +166,43 @@ export type EmailThemePreviewResponse = {
   data: EmailThemePreview
 }
 
+export type EmailThemeLanguage = 'en' | 'zh-CN' | 'zh-TW'
+
+export type EmailThemeCustomizationImageField = {
+  key: string
+  label: string
+  value: string
+  default: string
+  overridden: boolean
+}
+
+export type EmailThemeCustomizationTextField =
+  EmailThemeCustomizationImageField & {
+    multiline: boolean
+  }
+
+export type EmailThemeCustomization = {
+  theme: EmailThemeId
+  kind: EmailThemePreviewKind
+  lang: EmailThemeLanguage
+  images: EmailThemeCustomizationImageField[]
+  texts: EmailThemeCustomizationTextField[]
+}
+
+export type EmailThemeCustomizationResponse = {
+  success: boolean
+  message: string
+  data: EmailThemeCustomization
+}
+
+export type UpdateEmailThemeCustomizationRequest = {
+  theme: EmailThemeId
+  kind: EmailThemePreviewKind
+  lang: EmailThemeLanguage
+  images?: Record<string, string>
+  texts?: Record<string, string>
+}
+
 export type SiteSettings = {
   Notice: string
   SystemName: string

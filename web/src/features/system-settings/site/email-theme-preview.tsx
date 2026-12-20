@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { convertDetectedLanguage } from '@/i18n/languages'
 import {
   createServerError,
   requireServerSuccess,
@@ -30,7 +31,12 @@ import {
 
 import { getEmailThemePreview } from '../api'
 import { SettingsCard } from '../components/settings-card'
-import type { EmailThemeId, EmailThemePreviewKind } from '../types'
+import type {
+  EmailThemeId,
+  EmailThemeLanguage,
+  EmailThemePreviewKind,
+} from '../types'
+import { EmailThemeCustomizer } from './email-theme-customizer'
 
 const EMAIL_THEME_PREVIEW_KINDS = [
   { value: 'welcome', labelKey: 'Welcome' },
@@ -43,18 +49,30 @@ const EMAIL_THEME_PREVIEW_KINDS = [
   labelKey: string
 }>
 
+function defaultEmailThemeLanguage(
+  language: string | undefined
+): EmailThemeLanguage {
+  const normalized = convertDetectedLanguage(language ?? '')
+  if (normalized === 'zhCN') return 'zh-CN'
+  if (normalized === 'zhTW') return 'zh-TW'
+  return 'en'
+}
+
 type EmailThemePreviewProps = {
   theme: EmailThemeId
 }
 
 export function EmailThemePreview(props: EmailThemePreviewProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [kind, setKind] = useState<EmailThemePreviewKind>('password_reset')
+  const [lang, setLang] = useState<EmailThemeLanguage>(() =>
+    defaultEmailThemeLanguage(i18n.resolvedLanguage || i18n.language)
+  )
   const previewQuery = useQuery({
-    queryKey: ['email-theme-preview', props.theme, kind],
+    queryKey: ['email-theme-preview', props.theme, kind, lang],
     queryFn: async () => {
       const response = requireServerSuccess(
-        await getEmailThemePreview(props.theme, kind)
+        await getEmailThemePreview(props.theme, kind, lang)
       )
       if (!response.data) {
         throw createServerError(response, t('Failed to load email preview'))
@@ -127,7 +145,17 @@ export function EmailThemePreview(props: EmailThemePreviewProps) {
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value={kind}>{content}</TabsContent>
+        <div className='grid min-w-0 items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]'>
+          <EmailThemeCustomizer
+            theme={props.theme}
+            kind={kind}
+            lang={lang}
+            onLangChange={setLang}
+          />
+          <TabsContent value={kind} className='min-w-0'>
+            {content}
+          </TabsContent>
+        </div>
       </Tabs>
     </SettingsCard>
   )

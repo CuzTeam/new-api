@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -674,9 +675,15 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 		return nil, errors.New("unexpected request")
 	})
 	previousName, previousLogo, previousFooter := common.SystemName, common.Logo, common.Footer
+	previousServerAddress := system_setting.ServerAddress
 	common.SystemName, common.Logo = `<b>Preview & Co</b>`, "https://cdn.example.com/logo.png?a=1&b=2"
 	common.Footer = ""
-	t.Cleanup(func() { common.SystemName, common.Logo, common.Footer = previousName, previousLogo, previousFooter })
+	system_setting.ServerAddress = "https://gateway.example"
+	t.Cleanup(func() {
+		common.SystemName, common.Logo, common.Footer = previousName, previousLogo, previousFooter
+		system_setting.ServerAddress = previousServerAddress
+	})
+	const previewResetLink = "https://gateway.example/user/reset?email=alex%40example.com&token=preview-token"
 
 	preview := func(theme string, kind ...string) (*httptest.ResponseRecorder, emailThemePreview, map[string]any) {
 		response := httptest.NewRecorder()
@@ -727,7 +734,7 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 			assert.Equal(t, test.format, data.Format)
 			if test.plain {
 				assert.Contains(t, data.Content, "Hello, you are resetting your password for")
-				assert.Contains(t, data.Content, "Reset password (https://example.com/reset-password)")
+				assert.Contains(t, data.Content, "Reset password ("+previewResetLink+")")
 				assert.Contains(t, data.Content, "<b>Preview & Co</b>")
 				assert.NotContains(t, data.Content, "<p>")
 				assert.NotContains(t, data.Content, "<a ")
@@ -738,7 +745,7 @@ func TestEmailThemePreviewUsesCurrentBranding(t *testing.T) {
 			assert.True(t, strings.HasPrefix(data.Content, "<!DOCTYPE html>"))
 			assert.Contains(t, data.Content, "Reset your password")
 			assert.Contains(t, data.Content, `class="email-action"`)
-			assert.Contains(t, data.Content, `href="https://example.com/reset-password"`)
+			assert.Contains(t, data.Content, `href="`+strings.ReplaceAll(previewResetLink, "&", "&amp;")+`"`)
 			assert.Contains(t, data.Content, "&lt;b&gt;Preview &amp; Co&lt;/b&gt;")
 			assert.Contains(t, data.Content, `<img src="https://cdn.example.com/logo.png?a=1&amp;b=2"`)
 			assert.Contains(t, data.Content, ".email-action a{")
@@ -941,4 +948,277 @@ func TestOAuthNewUserSendsWelcomeEmailOnlyForNewUsers(t *testing.T) {
 	assert.Empty(t, createdWithoutEmail.Email)
 	require.NoError(t, WaitForAccountEmails(t.Context()))
 	assert.Len(t, delivered, 1, "an OAuth user without an email must not receive a welcome email")
+}
+
+func TestEmailThemeCustomizationAPIs(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	previousDB, previousRedis := model.DB, common.RedisEnabled
+	model.DB, common.RedisEnabled = db, false
+	t.Cleanup(func() { model.DB, common.RedisEnabled = previousDB, previousRedis })
+	configureEmailDelivery(t, map[string]string{common.EmailTemplateCustomizationsOptionKey: ""})
+
+	previousName, previousLogo, previousFooter := common.SystemName, common.Logo, common.Footer
+	previousServerAddress := system_setting.ServerAddress
+	common.SystemName, common.Logo, common.Footer = "New API", "/logo.png", ""
+	system_setting.ServerAddress = "https://gateway.example"
+	t.Cleanup(func() {
+		common.SystemName, common.Logo, common.Footer = previousName, previousLogo, previousFooter
+		system_setting.ServerAddress = previousServerAddress
+	})
+
+	type customizationResult struct {
+		Success    bool                                    `json:"success"`
+		Message    string                                  `json:"message"`
+		MessageKey string                                  `json:"message_key"`
+		Data       service.EmailThemeCustomizationResponse `json:"data"`
+	}
+	call := func(handler gin.HandlerFunc, method, target string, payload map[string]any) customizationResult {
+		var body string
+		if payload != nil {
+			encoded, err := common.Marshal(payload)
+			require.NoError(t, err)
+			body = string(encoded)
+		}
+		response := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(response)
+		context.Request = httptest.NewRequest(method, target, strings.NewReader(body))
+		handler(context)
+		var result customizationResult
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+		return result
+	}
+	imageMap := func(data service.EmailThemeCustomizationResponse) map[string]service.EmailTemplateImageField {
+		result := make(map[string]service.EmailTemplateImageField, len(data.Images))
+		for _, field := range data.Images {
+			result[field.Key] = field
+		}
+		return result
+	}
+	textMap := func(data service.EmailThemeCustomizationResponse) map[string]service.EmailTemplateTextField {
+		result := make(map[string]service.EmailTemplateTextField, len(data.Texts))
+		for _, field := range data.Texts {
+			result[field.Key] = field
+		}
+		return result
+	}
+	getCustomization := func(theme, kind, lang string) customizationResult {
+		query := url.Values{"theme": {theme}, "kind": {kind}, "lang": {lang}}
+		return call(GetEmailThemeCustomization, http.MethodGet, "/api/option/email_theme_customization?"+query.Encode(), nil)
+	}
+	putCustomization := func(payload map[string]any) customizationResult {
+		return call(UpdateEmailThemeCustomization, http.MethodPut, "/api/option/email_theme_customization", payload)
+	}
+	preview := func(theme, kind, lang string) (map[string]any, emailThemePreview) {
+		query := url.Values{"theme": {theme}, "kind": {kind}, "lang": {lang}}
+		response := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(response)
+		context.Request = httptest.NewRequest(http.MethodGet, "/api/option/email_theme_preview?"+query.Encode(), nil)
+		GetEmailThemePreview(context)
+		var result struct {
+			Success    bool              `json:"success"`
+			Message    string            `json:"message"`
+			MessageKey string            `json:"message_key"`
+			Data       emailThemePreview `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+		return map[string]any{"success": result.Success, "message": result.Message, "message_key": result.MessageKey}, result.Data
+	}
+
+	defaults := getCustomization(common.EmailThemeBarebone, "welcome", "en")
+	require.True(t, defaults.Success)
+	assert.Equal(t, common.EmailThemeBarebone, defaults.Data.Theme)
+	assert.Equal(t, "welcome", defaults.Data.Kind)
+	assert.Equal(t, "en", defaults.Data.Lang)
+	defaultImages := imageMap(defaults.Data)
+	require.Len(t, defaultImages, 2)
+	assert.Equal(t, "/logo.png", defaultImages["logo"].Default)
+	assert.Equal(t, "/logo.png", defaultImages["logo"].Value)
+	assert.False(t, defaultImages["logo"].Overridden)
+	assert.Equal(t, common.EmailTemplateAssetURL("/barebones/barebones-image.png"), defaultImages["cover"].Default)
+	defaultTexts := textMap(defaults.Data)
+	assert.Equal(t, "Welcome to {{.SystemName}}", defaultTexts[i18n.MsgEmailWelcomeSubject].Default)
+	assert.Contains(t, defaultTexts[i18n.MsgEmailWelcomeSubject].Label, "Subject")
+	assert.True(t, defaultTexts[i18n.MsgEmailWelcomeIntro].Multiline)
+	assert.NotContains(t, defaultTexts, i18n.MsgEmailWelcomeTopBar)
+
+	saved := putCustomization(map[string]any{
+		"theme": common.EmailThemeBarebone,
+		"kind":  "welcome",
+		"lang":  "en",
+		"images": map[string]string{
+			"logo":  "https://cdn.example.com/logo-new.png",
+			"cover": "https://cdn.example.com/cover.png",
+		},
+		"texts": map[string]string{
+			i18n.MsgEmailWelcomeSubject: "Hello {{.SystemName}}",
+			i18n.MsgEmailWelcomeIntro:   "Custom intro",
+		},
+	})
+	require.True(t, saved.Success, saved.MessageKey)
+	savedImages := imageMap(saved.Data)
+	assert.Equal(t, "https://cdn.example.com/logo-new.png", savedImages["logo"].Value)
+	assert.Equal(t, "/logo.png", savedImages["logo"].Default)
+	assert.True(t, savedImages["logo"].Overridden)
+	assert.Equal(t, "https://cdn.example.com/cover.png", savedImages["cover"].Value)
+	assert.True(t, savedImages["cover"].Overridden)
+	savedTexts := textMap(saved.Data)
+	assert.Equal(t, "Hello {{.SystemName}}", savedTexts[i18n.MsgEmailWelcomeSubject].Value)
+	assert.Equal(t, "Welcome to {{.SystemName}}", savedTexts[i18n.MsgEmailWelcomeSubject].Default)
+	assert.True(t, savedTexts[i18n.MsgEmailWelcomeSubject].Overridden)
+	assert.Equal(t, "Custom intro", savedTexts[i18n.MsgEmailWelcomeIntro].Value)
+	assert.True(t, savedTexts[i18n.MsgEmailWelcomeIntro].Overridden)
+
+	zhDefaults := getCustomization(common.EmailThemeBarebone, "welcome", "zh-CN")
+	require.True(t, zhDefaults.Success)
+	zhImages := imageMap(zhDefaults.Data)
+	assert.True(t, zhImages["logo"].Overridden, "images are shared across email languages")
+	assert.Equal(t, "https://cdn.example.com/logo-new.png", zhImages["logo"].Value)
+	zhTexts := textMap(zhDefaults.Data)
+	assert.Equal(t, "欢迎使用{{.SystemName}}", zhTexts[i18n.MsgEmailWelcomeSubject].Value)
+	assert.False(t, zhTexts[i18n.MsgEmailWelcomeSubject].Overridden)
+	assert.False(t, zhTexts[i18n.MsgEmailWelcomeIntro].Overridden)
+
+	zhSaved := putCustomization(map[string]any{
+		"theme": common.EmailThemeBarebone,
+		"kind":  "welcome",
+		"lang":  "zh-CN",
+		"texts": map[string]string{i18n.MsgEmailWelcomeSubject: "你好 {{.SystemName}}"},
+	})
+	require.True(t, zhSaved.Success)
+	zhSavedTexts := textMap(zhSaved.Data)
+	assert.Equal(t, "你好 {{.SystemName}}", zhSavedTexts[i18n.MsgEmailWelcomeSubject].Value)
+	assert.True(t, zhSavedTexts[i18n.MsgEmailWelcomeSubject].Overridden)
+	assert.True(t, imageMap(zhSaved.Data)["logo"].Overridden, "omitted images keep existing overrides")
+
+	enAfterZh := getCustomization(common.EmailThemeBarebone, "welcome", "en")
+	require.True(t, enAfterZh.Success)
+	enAfterZhTexts := textMap(enAfterZh.Data)
+	assert.Equal(t, "Hello {{.SystemName}}", enAfterZhTexts[i18n.MsgEmailWelcomeSubject].Value)
+	assert.Equal(t, "Custom intro", enAfterZhTexts[i18n.MsgEmailWelcomeIntro].Value)
+
+	// Echoing the system default (even a relative /logo.png) or an empty value
+	// clears the override instead of failing URL validation.
+	clearedImages := putCustomization(map[string]any{
+		"theme":  common.EmailThemeBarebone,
+		"kind":   "welcome",
+		"lang":   "en",
+		"images": map[string]string{"logo": "/logo.png", "cover": ""},
+	})
+	require.True(t, clearedImages.Success, clearedImages.MessageKey)
+	clearedImageMap := imageMap(clearedImages.Data)
+	assert.False(t, clearedImageMap["logo"].Overridden)
+	assert.Equal(t, "/logo.png", clearedImageMap["logo"].Value)
+	assert.False(t, clearedImageMap["cover"].Overridden)
+	assert.Equal(t, common.EmailTemplateAssetURL("/barebones/barebones-image.png"), clearedImageMap["cover"].Value)
+
+	// Empty string is a valid text override when it differs from the default;
+	// sending the raw default removes the override.
+	emptyIntro := putCustomization(map[string]any{
+		"theme": common.EmailThemeBarebone,
+		"kind":  "welcome",
+		"lang":  "en",
+		"texts": map[string]string{
+			i18n.MsgEmailWelcomeSubject: "Welcome to {{.SystemName}}",
+			i18n.MsgEmailWelcomeIntro:   "",
+		},
+	})
+	require.True(t, emptyIntro.Success)
+	emptyIntroTexts := textMap(emptyIntro.Data)
+	assert.False(t, emptyIntroTexts[i18n.MsgEmailWelcomeSubject].Overridden)
+	assert.True(t, emptyIntroTexts[i18n.MsgEmailWelcomeIntro].Overridden)
+	assert.Equal(t, "", emptyIntroTexts[i18n.MsgEmailWelcomeIntro].Value)
+	enIntroDefault, ok := i18n.Raw(i18n.LangEn, i18n.MsgEmailWelcomeIntro)
+	require.True(t, ok)
+	clearedTexts := putCustomization(map[string]any{
+		"theme": common.EmailThemeBarebone,
+		"kind":  "welcome",
+		"lang":  "en",
+		"texts": map[string]string{i18n.MsgEmailWelcomeIntro: enIntroDefault},
+	})
+	require.True(t, clearedTexts.Success)
+	assert.False(t, textMap(clearedTexts.Data)[i18n.MsgEmailWelcomeIntro].Overridden)
+	zhSubjectDefault, ok := i18n.Raw(i18n.LangZhCN, i18n.MsgEmailWelcomeSubject)
+	require.True(t, ok)
+	clearedZh := putCustomization(map[string]any{
+		"theme": common.EmailThemeBarebone,
+		"kind":  "welcome",
+		"lang":  "zh-CN",
+		"texts": map[string]string{i18n.MsgEmailWelcomeSubject: zhSubjectDefault},
+	})
+	require.True(t, clearedZh.Success)
+	assert.False(t, textMap(clearedZh.Data)[i18n.MsgEmailWelcomeSubject].Overridden)
+	assert.Equal(t, "", common.OptionMap[common.EmailTemplateCustomizationsOptionKey], "store only real overrides")
+
+	for _, test := range []struct {
+		name    string
+		payload map[string]any
+		key     string
+	}{
+		{"invalid theme", map[string]any{"theme": "neon", "kind": "welcome", "lang": "en"}, "Unsupported email theme"},
+		{"invalid kind", map[string]any{"theme": common.EmailThemeBarebone, "kind": "generic", "lang": "en"}, "Unsupported email template"},
+		{"invalid lang", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "fr"}, "Unsupported email language"},
+		{"unknown image slot", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "images": map[string]string{"hero": "https://cdn.example.com/hero.png"}}, "Invalid email template customization"},
+		{"image slot not visible for plain", map[string]any{"theme": common.EmailThemePlain, "kind": "welcome", "lang": "en", "images": map[string]string{"logo": "https://cdn.example.com/logo.png"}}, "Invalid email template customization"},
+		{"invalid image url", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "images": map[string]string{"logo": "ftp://cdn.example.com/logo.png"}}, "Image URL must use http:// or https://"},
+		{"relative image url", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "images": map[string]string{"cover": "/cover.png"}}, "Image URL must use http:// or https://"},
+		{"unknown text key", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "texts": map[string]string{"email.welcome.unknown": "x"}}, "Invalid email template customization"},
+		{"text key not visible for theme", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "texts": map[string]string{i18n.MsgEmailWelcomeTopBar: "x"}}, "Invalid email template customization"},
+		{"invalid template syntax", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "texts": map[string]string{i18n.MsgEmailWelcomeTitle: "{{"}}, "Invalid email template text"},
+		{"invalid template variable", map[string]any{"theme": common.EmailThemeBarebone, "kind": "welcome", "lang": "en", "texts": map[string]string{i18n.MsgEmailWelcomeTitle: "{{.Missing}}"}}, "Invalid email template text"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result := putCustomization(test.payload)
+			assert.False(t, result.Success)
+			assert.Equal(t, test.key, result.MessageKey)
+			assert.Equal(t, "", common.OptionMap[common.EmailTemplateCustomizationsOptionKey])
+		})
+	}
+
+	generic := call(UpdateOption, http.MethodPut, "/api/option/", map[string]any{
+		"key":   common.EmailTemplateCustomizationsOptionKey,
+		"value": `{"themes":{}}`,
+	})
+	assert.False(t, generic.Success)
+	assert.Equal(t, "Email template customizations must be updated from the Email Theme settings", generic.MessageKey)
+	assert.Equal(t, "", common.OptionMap[common.EmailTemplateCustomizationsOptionKey])
+
+	savedProtocol := putCustomization(map[string]any{
+		"theme": common.EmailThemeProtocol,
+		"kind":  "welcome",
+		"lang":  "en",
+		"images": map[string]string{
+			"logo":   "https://cdn.example.com/protocol-logo.png",
+			"dither": "https://cdn.example.com/protocol-dither.png",
+		},
+		"texts": map[string]string{i18n.MsgEmailWelcomeTitle: "Custom protocol {{.SystemName}}"},
+	})
+	require.True(t, savedProtocol.Success, savedProtocol.MessageKey)
+
+	enResult, enPreview := preview(common.EmailThemeProtocol, "welcome", "en")
+	assert.Equal(t, true, enResult["success"])
+	assert.Equal(t, "html", enPreview.Format)
+	assert.Contains(t, enPreview.Content, "Custom protocol New API")
+	assert.Contains(t, enPreview.Content, `src="https://cdn.example.com/protocol-logo.png"`)
+	assert.Contains(t, enPreview.Content, `src="https://cdn.example.com/protocol-dither.png"`)
+	assert.NotContains(t, enPreview.Content, "/dither/dither-image-1.png")
+
+	zhResult, zhPreview := preview(common.EmailThemeProtocol, "welcome", "zh-CN")
+	assert.Equal(t, true, zhResult["success"])
+	assert.Contains(t, zhPreview.Content, "欢迎使用New API")
+	assert.NotContains(t, zhPreview.Content, "Custom protocol")
+	assert.Contains(t, zhPreview.Content, `src="https://cdn.example.com/protocol-dither.png"`, "image overrides apply to every language")
+
+	plainResult, plainPreview := preview(common.EmailThemePlain, "welcome", "en")
+	assert.Equal(t, true, plainResult["success"])
+	assert.Equal(t, "text", plainPreview.Format)
+	assert.Contains(t, plainPreview.Content, "Welcome to New API")
+	assert.NotContains(t, plainPreview.Content, "https://demo.react.email/static")
+	assert.NotContains(t, plainPreview.Content, "https://cdn.example.com/")
+	assert.NotContains(t, plainPreview.Content, "<img")
+
+	invalidLangResult, _ := preview(common.EmailThemeBarebone, "welcome", "fr")
+	assert.Equal(t, false, invalidLangResult["success"])
+	assert.Equal(t, "Unsupported email language", invalidLangResult["message_key"])
 }

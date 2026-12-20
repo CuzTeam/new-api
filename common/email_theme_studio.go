@@ -141,7 +141,7 @@ func renderStudioWelcome(data EmailTemplateData) string {
 </td>
 </tr>
 <tr>
-<td style="padding:32px 0 0 0;font-size:0;line-height:0;"><img src="` + emailAsset("/tech/tech-image-5.png") + `" width="608" alt="" style="display:block;width:100%;max-width:640px;height:auto;border:0;outline:none;text-decoration:none;"></td>
+<td style="padding:32px 0 0 0;font-size:0;line-height:0;"><img src="` + emailTemplateImage(data, "hero", "/tech/tech-image-5.png") + `" width="608" alt="" style="display:block;width:100%;max-width:640px;height:auto;border:0;outline:none;text-decoration:none;"></td>
 </tr>
 <tr>
 <td align="center" style="background-color:#FFFFFF;padding:40px 24px 0 24px;text-align:center;">
@@ -150,7 +150,7 @@ func renderStudioWelcome(data EmailTemplateData) string {
 </td>
 </tr>
 <tr>
-<td style="background-color:#FFFFFF;padding:24px 0 0 0;font-size:0;line-height:0;"><img src="` + emailAsset("/tech/tech-image-6.png") + `" width="608" alt="" style="display:block;width:100%;max-width:640px;height:auto;border:0;outline:none;text-decoration:none;"></td>
+<td style="background-color:#FFFFFF;padding:24px 0 0 0;font-size:0;line-height:0;"><img src="` + emailTemplateImage(data, "detail", "/tech/tech-image-6.png") + `" width="608" alt="" style="display:block;width:100%;max-width:640px;height:auto;border:0;outline:none;text-decoration:none;"></td>
 </tr>
 </table>
 </td>
