@@ -48,7 +48,7 @@ async function renderAuthPage(page: typeof SignUp, status: SystemStatus) {
       <Toaster />
     </QueryClientProvider>
   )
-  await screen.findByRole('heading', { level: 2 })
+  await screen.findByRole('heading', { level: page === SignUp ? 1 : 2 })
 }
 
 afterEach(() => {
@@ -80,9 +80,23 @@ it('keeps third-party registration available when password registration is close
 })
 
 it('allows registration without sending mail when email verification is off', async () => {
+  const user = userEvent.setup()
   await renderAuthPage(SignUp, { email_verification: false })
   expect(screen.queryByRole('button', { name: 'Send code' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+  await user.type(screen.getByRole('textbox', { name: 'Username' }), 'alex')
+  await user.type(
+    screen.getByPlaceholderText('Enter password (8–128 characters)'),
+    'StrongPass123!'
+  )
+  await user.type(
+    screen.getByPlaceholderText('Confirm password'),
+    'StrongPass123!'
+  )
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(
+    await screen.findByRole('button', { name: 'Create account' })
+  ).toBeEnabled()
 })
 
 it('does not offer a reset email on a direct visit when password login is off', async () => {

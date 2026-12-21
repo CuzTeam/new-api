@@ -35,3 +35,17 @@ test('the visibility toggle names the action it will take and unmasks the value'
     screen.getByRole('button', { name: 'Hide password' })
   ).toBeInTheDocument()
 })
+
+test('applies inputClassName to the input without losing the field id', () => {
+  render(
+    <PasswordInput
+      id='account-password'
+      aria-label='Password'
+      inputClassName='h-9 rounded-md px-3'
+    />
+  )
+
+  const input = screen.getByLabelText('Password')
+  expect(input).toHaveAttribute('id', 'account-password')
+  expect(input).toHaveClass('h-9', 'rounded-md', 'px-3')
+})

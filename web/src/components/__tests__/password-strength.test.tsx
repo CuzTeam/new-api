@@ -272,6 +272,17 @@ describe('password strength feedback', () => {
     expect(rendered.container).toBeEmptyDOMElement()
   })
 
+  test('compact mode keeps the meter and status but hides the detailed rule lists', () => {
+    render(<PasswordStrength value='Forest7!Lake16' compact />)
+
+    expect(
+      screen.getByRole('meter', { name: 'Password strength' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Password requirements met')).toBeVisible()
+    expect(screen.queryByText('For a stronger password')).toBeNull()
+    expect(screen.queryByText('Password requirement')).toBeNull()
+  })
+
   test('keeps a stable confirmation status region before input', () => {
     render(
       <PasswordConfirmationStatus password='Forest7!Lake' confirmation='' />

@@ -53,7 +53,7 @@ async function renderSignUp(path = '/sign-up', initialStatus = status) {
       <Toaster />
     </QueryClientProvider>
   )
-  await screen.findByRole('heading', { level: 2 })
+  await screen.findByRole('heading', { level: 1 })
 }
 
 afterEach(() => {
@@ -81,15 +81,21 @@ describe('sign-up activation link prefill', () => {
     const user = userEvent.setup()
 
     await renderSignUp('/sign-up?email=user%40example.org&code=654321')
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    const username = await screen.findByRole('textbox', { name: 'Username' })
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '67'
+    )
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() =>
-      expect(screen.getByRole('textbox', { name: 'Username' })).toHaveAttribute(
-        'aria-invalid',
-        'true'
-      )
+      expect(username).toHaveAttribute('aria-invalid', 'true')
     )
     expect(post).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(screen.getByRole('textbox', { name: /email/i })).toHaveValue(
       'user@example.org'
     )

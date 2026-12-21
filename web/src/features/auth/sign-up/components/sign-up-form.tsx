@@ -17,34 +17,28 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useLocation } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import type { z } from 'zod'
 
 import { Dialog } from '@/components/dialog'
-import { PasswordInput } from '@/components/password-input'
-import {
-  PasswordConfirmationStatus,
-  PasswordStrength,
-} from '@/components/password-strength'
 import { Turnstile } from '@/components/turnstile'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form'
+import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { register, wechatLoginByCode } from '@/features/auth/api'
+import { AuthSplitLayout } from '@/features/auth/components/auth-split-layout'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { registerFormSchema } from '@/features/auth/constants'
@@ -55,16 +49,20 @@ import {
   getAffiliateCode,
   saveAffiliateCode,
 } from '@/features/auth/lib/storage'
+import { isValidEmail } from '@/features/auth/lib/validation'
 import { useStatus } from '@/hooks/use-status'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { createServerError } from '@/lib/server-error-message'
-import { cn } from '@/lib/utils'
 
-export function SignUpForm({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLFormElement>) {
+import type { SignUpFormValues, SignUpStep } from '../types'
+import {
+  SignUpAccountFields,
+  SignUpReviewSummary,
+  SignUpVerifyFields,
+} from './sign-up-step-fields'
+
+export function SignUpForm() {
   const { t } = useTranslation()
   const location = useLocation()
   const prefill = useMemo(() => {
@@ -74,6 +72,7 @@ export function SignUpForm({
       code: params.get('code')?.trim() ?? '',
     }
   }, [location.searchStr])
+  const [step, setStep] = useState<SignUpStep | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState(prefill.code)
   const [agreedToLegal, setAgreedToLegal] = useState(false)
@@ -98,7 +97,7 @@ export function SignUpForm({
     sendCode,
   } = useEmailVerification(consumeTurnstileToken)
 
-  const form = useForm<z.infer<typeof registerFormSchema>>({
+  const form = useForm<SignUpFormValues>({
     resolver: zodResolver(registerFormSchema),
     defaultValues: {
       username: '',
@@ -107,13 +106,8 @@ export function SignUpForm({
       confirmPassword: '',
     },
   })
-  const passwordValue = useWatch({ control: form.control, name: 'password' })
-  const confirmationValue = useWatch({
-    control: form.control,
-    name: 'confirmPassword',
-  })
+  const emailValue = form.watch('email') ?? ''
 
-  const emailValue = form.watch('email')
   const registrationEnabled =
     status?.register_enabled ?? status?.data?.register_enabled ?? true
   const passwordRegisterEnabled =
@@ -130,6 +124,19 @@ export function SignUpForm({
     status?.data?.oauth_register_enabled ??
     true
   const hasWeChatLogin = Boolean(status?.wechat_login)
+
+  const steps: SignUpStep[] = emailVerificationRequired
+    ? ['verify', 'account', 'review']
+    : ['account', 'review']
+  const activeStep: SignUpStep =
+    step && steps.includes(step) ? step : (steps[0] ?? 'account')
+  const activeIndex = Math.max(0, steps.indexOf(activeStep))
+  const isFirstStep = activeIndex === 0
+  const submitDisabled =
+    isLoading ||
+    isSendingCode ||
+    (requiresLegalConsent && !agreedToLegal) ||
+    !turnstileReady
 
   const wechatQrCodeUrl = useMemo(() => {
     return (
@@ -169,7 +176,44 @@ export function SignUpForm({
     }
   }, [form, prefill.code, prefill.email])
 
-  async function onSubmit(data: z.infer<typeof registerFormSchema>) {
+  async function handleAdvance() {
+    if (activeStep === 'verify') {
+      if (!emailValue.trim()) {
+        toast.error(t('Please enter your email'))
+        return
+      }
+      if (!isValidEmail(emailValue.trim())) {
+        toast.error(t('Please enter a valid email address'))
+        return
+      }
+      if (!verificationCode.trim()) {
+        toast.error(t('Please enter the verification code'))
+        return
+      }
+      if (requiresLegalConsent && !agreedToLegal) {
+        toast.error(legalConsentErrorMessage)
+        return
+      }
+    }
+
+    if (activeStep === 'account') {
+      if (requiresLegalConsent && !agreedToLegal) {
+        toast.error(legalConsentErrorMessage)
+        return
+      }
+      const valid = await form.trigger([
+        'username',
+        'password',
+        'confirmPassword',
+      ])
+      if (!valid) return
+    }
+
+    const nextStep = steps[activeIndex + 1]
+    if (nextStep) setStep(nextStep)
+  }
+
+  async function onSubmit(data: SignUpFormValues) {
     if (
       !registrationEnabled ||
       !passwordRegisterEnabled ||
@@ -183,7 +227,6 @@ export function SignUpForm({
       return
     }
 
-    // Validate email verification if required
     if (emailVerificationRequired) {
       if (!data.email) {
         toast.error(t('Please enter your email'))
@@ -224,16 +267,30 @@ export function SignUpForm({
     }
   }
 
-  const handleOpenWeChatDialog = () => {
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitDisabled) return
+    if (activeStep === 'review') {
+      void form.handleSubmit(onSubmit)(event)
+      return
+    }
+    void handleAdvance()
+  }
+
+  function handleBack() {
+    if (activeIndex === 0) return
+    setStep(steps[activeIndex - 1] ?? steps[0] ?? null)
+  }
+
+  function handleOpenWeChatDialog() {
     if (requiresLegalConsent && !agreedToLegal) {
       toast.error(legalConsentErrorMessage)
       return
     }
-
     setIsWeChatDialogOpen(true)
   }
 
-  const handleWeChatDialogChange = (open: boolean) => {
+  function handleWeChatDialogChange(open: boolean) {
     setIsWeChatDialogOpen(open)
     if (!open) {
       setWeChatCode('')
@@ -267,271 +324,259 @@ export function SignUpForm({
     }
   }
 
-  if (!registrationEnabled) {
-    return (
-      <Alert>
-        <AlertDescription>
-          {t('New user registration has been disabled by administrator')}
-        </AlertDescription>
-      </Alert>
-    )
-  }
-
   let verificationCodeAction: ReactNode = t('Send code')
   if (isActive) {
     verificationCodeAction = t('Resend ({{seconds}}s)', {
       seconds: secondsLeft,
     })
   } else if (isSendingCode) {
-    verificationCodeAction = <Loader2 className='h-4 w-4 animate-spin' />
+    verificationCodeAction = (
+      <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+    )
   }
 
-  let passwordFields: ReactNode
-  if (passwordRegisterEnabled) {
-    passwordFields = (
-      <>
-        {/* Username Field */}
-        <FormField
-          control={form.control}
-          name='username'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Username')}</FormLabel>
-              <FormControl>
-                <Input placeholder={t('Enter your username')} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {/* Password Field */}
-        <FormField
-          control={form.control}
-          name='password'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Password')}</FormLabel>
-              <FormControl describedBy='sign-up-password-strength'>
-                <PasswordInput
-                  placeholder={t('Enter password (8–128 characters)')}
-                  autoComplete='new-password'
-                  {...field}
-                />
-              </FormControl>
-              <PasswordStrength
-                id='sign-up-password-strength'
-                value={passwordValue}
-              />
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {/* Confirm Password Field */}
-        <FormField
-          control={form.control}
-          name='confirmPassword'
-          render={({ field, fieldState }) => (
-            <FormItem>
-              <FormLabel>{t('Confirm password')}</FormLabel>
-              <FormControl describedBy='sign-up-password-confirmation-status'>
-                <PasswordInput
-                  placeholder={t('Confirm password')}
-                  autoComplete='new-password'
-                  {...field}
-                />
-              </FormControl>
-              <PasswordConfirmationStatus
-                id='sign-up-password-confirmation-status'
-                password={passwordValue}
-                confirmation={confirmationValue}
-                hasFieldError={!!fieldState.error}
-              />
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        {/* Email Verification Section */}
-        {emailVerificationRequired && (
-          <>
-            {/* Email Field */}
-            <FormField
-              control={form.control}
-              name='email'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('Email (required for verification)')}
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      placeholder={t('name@example.com')}
-                      type='email'
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            {/* Verification Code Field */}
-            <div className='flex items-end gap-2'>
-              <div className='flex-1'>
-                <Input
-                  placeholder={t('Verification code')}
-                  value={verificationCode}
-                  onChange={(e) => setVerificationCode(e.target.value)}
-                />
-              </div>
-              <Button
-                variant='outline'
-                type='button'
-                disabled={
-                  isLoading ||
-                  isSendingCode ||
-                  isActive ||
-                  !emailValue ||
-                  !turnstileReady
-                }
-                onClick={() => void sendCode(emailValue || '')}
-              >
-                {verificationCodeAction}
-              </Button>
-            </div>
-          </>
-        )}
-
-        {/* Turnstile */}
-        {isTurnstileEnabled && (
-          <div className='mt-2'>
-            <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
-          </div>
-        )}
-      </>
-    )
+  let subtitle = ''
+  if (activeStep === 'verify') {
+    subtitle = t('Enter your email below to create your account.')
+  } else if (activeStep === 'account') {
+    subtitle = t('Choose a username and a strong password.')
   } else {
-    passwordFields = (
-      <Alert>
-        <AlertDescription>
-          {t(
-            'Password registration has been disabled by administrator, please use third-party account verification'
+    subtitle = t('Review your details and create your account.')
+  }
+
+  const wechatDialog = hasWeChatLogin ? (
+    <Dialog
+      open={isWeChatDialogOpen}
+      onOpenChange={handleWeChatDialogChange}
+      title={t('WeChat sign in')}
+      description={t(
+        'Scan the QR code to follow the official account and reply with “验证码” to receive your verification code.'
+      )}
+      contentClassName='max-w-sm'
+      headerClassName='text-left'
+      contentHeight='auto'
+      bodyClassName='space-y-4'
+      footer={
+        <>
+          <Button
+            type='button'
+            variant='outline'
+            onClick={() => handleWeChatDialogChange(false)}
+            disabled={isWeChatSubmitting}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            type='button'
+            onClick={handleWeChatLogin}
+            disabled={
+              isWeChatSubmitting ||
+              !wechatCode.trim() ||
+              (requiresLegalConsent && !agreedToLegal)
+            }
+            className='gap-2'
+          >
+            {isWeChatSubmitting ? (
+              <Loader2 className='h-4 w-4 animate-spin' />
+            ) : null}
+            {t('Confirm')}
+          </Button>
+        </>
+      }
+    >
+      {wechatQrCodeUrl ? (
+        <div className='flex justify-center'>
+          <img
+            src={wechatQrCodeUrl}
+            alt={t('WeChat login QR code')}
+            className='h-40 w-40 rounded-md border object-contain'
+          />
+        </div>
+      ) : (
+        <p className='text-muted-foreground text-sm'>
+          {t('QR code is not configured. Please contact support.')}
+        </p>
+      )}
+      <div className='grid gap-2'>
+        <Label htmlFor='wechat-code'>{t('Verification code')}</Label>
+        <Input
+          id='wechat-code'
+          placeholder={t('Enter the verification code')}
+          value={wechatCode}
+          onChange={(event) => setWeChatCode(event.target.value)}
+          autoComplete='one-time-code'
+        />
+      </div>
+    </Dialog>
+  ) : null
+
+  function renderSignInPrompt() {
+    return (
+      <p className='text-muted-foreground text-center text-sm text-balance'>
+        {t('Already have an account?')}{' '}
+        <Link
+          to='/sign-in'
+          className='hover:text-foreground underline underline-offset-4'
+        >
+          {t('Sign in')}
+        </Link>
+      </p>
+    )
+  }
+
+  if (!registrationEnabled) {
+    return (
+      <AuthSplitLayout>
+        <div className='flex w-full flex-col gap-6'>
+          <h1 className='text-center text-2xl font-bold'>
+            {t('Create an account')}
+          </h1>
+          <Alert>
+            <AlertDescription>
+              {t('New user registration has been disabled by administrator')}
+            </AlertDescription>
+          </Alert>
+          {renderSignInPrompt()}
+        </div>
+      </AuthSplitLayout>
+    )
+  }
+
+  if (!passwordRegisterEnabled) {
+    return (
+      <AuthSplitLayout>
+        <div className='flex w-full flex-col gap-6'>
+          <h1 className='text-center text-2xl font-bold'>
+            {t('Create an account')}
+          </h1>
+          <Alert>
+            <AlertDescription>
+              {t(
+                'Password registration has been disabled by administrator, please use third-party account verification'
+              )}
+            </AlertDescription>
+          </Alert>
+          <LegalConsent
+            status={status}
+            checked={agreedToLegal}
+            onCheckedChange={setAgreedToLegal}
+            variant='plain'
+          />
+          {oauthRegisterEnabled && (
+            <OAuthProviders
+              status={status}
+              variant='plain'
+              disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
+              onWeChatLogin={
+                hasWeChatLogin ? handleOpenWeChatDialog : undefined
+              }
+              isWeChatLoading={isWeChatSubmitting}
+            />
           )}
-        </AlertDescription>
-      </Alert>
+          {renderSignInPrompt()}
+          {wechatDialog}
+        </div>
+      </AuthSplitLayout>
     )
   }
 
   return (
-    <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className={cn('grid gap-4', className)}
-        {...props}
-      >
-        {passwordFields}
-        <LegalConsent
-          status={status}
-          checked={agreedToLegal}
-          onCheckedChange={setAgreedToLegal}
-          className='mt-1'
-        />
+    <AuthSplitLayout progress={(activeIndex + 1) / steps.length}>
+      <Form {...form}>
+        <form
+          onSubmit={handleFormSubmit}
+          noValidate
+          className='flex w-full flex-col gap-6'
+        >
+          <div className='flex flex-col items-center gap-1 text-center'>
+            <h1 className='text-2xl font-bold'>{t('Create an account')}</h1>
+            <p className='text-muted-foreground text-sm text-balance'>
+              {subtitle}
+            </p>
+          </div>
 
-        {/* Submit Button */}
-        {passwordRegisterEnabled && (
+          {activeStep === 'verify' && (
+            <SignUpVerifyFields
+              form={form}
+              verificationCode={verificationCode}
+              onVerificationCodeChange={setVerificationCode}
+              onSendCode={() => void sendCode(emailValue)}
+              sendCodeDisabled={
+                isLoading ||
+                isSendingCode ||
+                isActive ||
+                !emailValue ||
+                !turnstileReady
+              }
+              isSendingCode={isSendingCode}
+              verificationCodeAction={verificationCodeAction}
+            />
+          )}
+
+          {activeStep === 'account' && <SignUpAccountFields form={form} />}
+
+          {activeStep === 'review' && (
+            <SignUpReviewSummary
+              form={form}
+              showEmail={emailVerificationRequired}
+            />
+          )}
+
+          {isTurnstileEnabled && (
+            <div className='flex justify-center'>
+              <Turnstile key={turnstileWidgetKey} {...turnstileProps} />
+            </div>
+          )}
+
+          {isFirstStep && (
+            <LegalConsent
+              status={status}
+              checked={agreedToLegal}
+              onCheckedChange={setAgreedToLegal}
+              variant='plain'
+            />
+          )}
+
           <Button
             type='submit'
-            className='mt-2 w-full justify-center gap-2'
-            disabled={
-              isLoading ||
-              isSendingCode ||
-              (requiresLegalConsent && !agreedToLegal) ||
-              !turnstileReady
-            }
+            disabled={submitDisabled}
+            className='bg-foreground text-background hover:bg-foreground/90 h-9 w-full rounded-md'
           >
-            {isLoading ? <Loader2 className='h-4 w-4 animate-spin' /> : null}
-            {t('Create account')}
+            {isLoading ? (
+              <Loader2 className='size-4 animate-spin' aria-hidden='true' />
+            ) : null}
+            {activeStep === 'review' ? t('Create account') : t('Continue')}
           </Button>
-        )}
 
-        {oauthRegisterEnabled && (
-          <OAuthProviders
-            status={status}
-            disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
-            onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
-            isWeChatLoading={isWeChatSubmitting}
-            className='pt-2'
-          />
-        )}
-      </form>
+          {!isFirstStep && (
+            <Button
+              type='button'
+              variant='link'
+              size='sm'
+              disabled={isLoading}
+              onClick={handleBack}
+              className='text-muted-foreground hover:text-foreground mx-auto h-auto p-0 text-sm font-normal'
+            >
+              {t('Back')}
+            </Button>
+          )}
 
-      {hasWeChatLogin && (
-        <Dialog
-          open={isWeChatDialogOpen}
-          onOpenChange={handleWeChatDialogChange}
-          title={t('WeChat sign in')}
-          description={t(
-            'Scan the QR code to follow the official account and reply with “验证码” to receive your verification code.'
-          )}
-          contentClassName='max-w-sm'
-          headerClassName='text-left'
-          contentHeight='auto'
-          bodyClassName='space-y-4'
-          footer={
-            <>
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => handleWeChatDialogChange(false)}
-                disabled={isWeChatSubmitting}
-              >
-                {t('Cancel')}
-              </Button>
-              <Button
-                type='button'
-                onClick={handleWeChatLogin}
-                disabled={
-                  isWeChatSubmitting ||
-                  !wechatCode.trim() ||
-                  (requiresLegalConsent && !agreedToLegal)
-                }
-                className='gap-2'
-              >
-                {isWeChatSubmitting ? (
-                  <Loader2 className='h-4 w-4 animate-spin' />
-                ) : null}
-                {t('Confirm')}
-              </Button>
-            </>
-          }
-        >
-          {wechatQrCodeUrl ? (
-            <div className='flex justify-center'>
-              <img
-                src={wechatQrCodeUrl}
-                alt={t('WeChat login QR code')}
-                className='h-40 w-40 rounded-md border object-contain'
-              />
-            </div>
-          ) : (
-            <p className='text-muted-foreground text-sm'>
-              {t('QR code is not configured. Please contact support.')}
-            </p>
-          )}
-          <div className='grid gap-2'>
-            <Label htmlFor='wechat-code'>{t('Verification code')}</Label>
-            <Input
-              id='wechat-code'
-              placeholder={t('Enter the verification code')}
-              value={wechatCode}
-              onChange={(event) => setWeChatCode(event.target.value)}
-              autoComplete='one-time-code'
+          {isFirstStep && oauthRegisterEnabled && (
+            <OAuthProviders
+              status={status}
+              variant='plain'
+              disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
+              onWeChatLogin={
+                hasWeChatLogin ? handleOpenWeChatDialog : undefined
+              }
+              isWeChatLoading={isWeChatSubmitting}
             />
-          </div>
-        </Dialog>
-      )}
-    </Form>
+          )}
+
+          {isFirstStep && renderSignInPrompt()}
+        </form>
+      </Form>
+      {wechatDialog}
+    </AuthSplitLayout>
   )
 }
