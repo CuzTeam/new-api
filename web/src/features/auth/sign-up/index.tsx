@@ -16,42 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link } from '@tanstack/react-router'
-import { useTranslation } from 'react-i18next'
-
-import { useStatus } from '@/hooks/use-status'
-
-import { AuthLayout } from '../auth-layout'
-import { TermsFooter } from '../components/terms-footer'
 import { SignUpForm } from './components/sign-up-form'
 
+/**
+ * Registration lives in the guided sign-up form: it owns the split auth
+ * layout (with the cover clip) so the top progress line can follow its steps.
+ */
 export function SignUp() {
-  const { t } = useTranslation()
-  const { status } = useStatus()
-
-  return (
-    <AuthLayout>
-      <div className='w-full space-y-8'>
-        {/* Title doubles as the switch between the two auth pages; both words
-            live in the same heading so their type can never drift apart. */}
-        <h2 className='flex items-baseline justify-center gap-5 text-2xl font-semibold tracking-tight sm:justify-start'>
-          <span>{t('Sign up')}</span>
-          <Link
-            to='/sign-in'
-            className='text-muted-foreground hover:text-foreground transition-colors'
-          >
-            {t('Sign in')}
-          </Link>
-        </h2>
-
-        <SignUpForm />
-
-        <TermsFooter
-          variant='sign-up'
-          status={status}
-          className='text-center'
-        />
-      </div>
-    </AuthLayout>
-  )
+  return <SignUpForm />
 }

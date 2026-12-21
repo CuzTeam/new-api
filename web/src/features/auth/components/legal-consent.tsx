@@ -29,6 +29,8 @@ interface LegalConsentProps {
   checked: boolean
   onCheckedChange: (nextValue: boolean) => void
   className?: string
+  /** `plain` drops the tinted box for the login-02 style inline consent row. */
+  variant?: 'default' | 'plain'
 }
 
 export function LegalConsent({
@@ -36,8 +38,10 @@ export function LegalConsent({
   checked,
   onCheckedChange,
   className,
+  variant = 'default',
 }: LegalConsentProps) {
   const { t } = useTranslation()
+  const isPlain = variant === 'plain'
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
 
@@ -49,10 +53,17 @@ export function LegalConsent({
     onCheckedChange(value === true)
   }
 
+  const linkClassName = isPlain
+    ? 'text-foreground underline underline-offset-4 hover:text-foreground/80'
+    : 'text-primary hover:underline'
+
   return (
     <div
       className={cn(
-        'border-border/60 bg-muted/40 flex items-start gap-3 rounded-md border p-3',
+        'flex items-start gap-3',
+        isPlain
+          ? 'gap-2.5'
+          : 'border-border/60 bg-muted/40 rounded-md border p-3',
         className
       )}
     >
@@ -60,7 +71,11 @@ export function LegalConsent({
         id='legal-consent'
         checked={checked}
         onCheckedChange={handleChange}
-        className='mt-0.5'
+        className={cn(
+          'mt-0.5',
+          isPlain &&
+            'border-foreground/40 data-checked:border-foreground data-checked:bg-foreground data-checked:text-background dark:data-checked:bg-foreground dark:data-checked:text-background'
+        )}
       />
       <Label
         htmlFor='legal-consent'
@@ -73,7 +88,7 @@ export function LegalConsent({
               href='/user-agreement'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className={linkClassName}
             >
               {t('User Agreement')}
             </a>
@@ -84,7 +99,7 @@ export function LegalConsent({
               href='/privacy-policy'
               target='_blank'
               rel='noopener noreferrer'
-              className='text-primary hover:underline'
+              className={linkClassName}
             >
               {t('Privacy Policy')}
             </a>

@@ -39,6 +39,8 @@ type OAuthProvidersProps = {
   onWeChatLogin?: () => void
   isWeChatLoading?: boolean
   redirectTo?: string
+  /** `plain` follows the login-02 block: sentence-case separator and regular field-height buttons. */
+  variant?: 'default' | 'plain'
 }
 
 type ProviderButton = {
@@ -56,7 +58,9 @@ export function OAuthProviders({
   onWeChatLogin,
   isWeChatLoading = false,
   redirectTo,
+  variant = 'default',
 }: OAuthProvidersProps) {
+  const isPlain = variant === 'plain'
   const { t } = useTranslation()
   const {
     isLoading,
@@ -150,8 +154,18 @@ export function OAuthProviders({
         <div className='absolute inset-0 flex items-center'>
           <span className='w-full border-t' />
         </div>
-        <div className='relative flex justify-center text-xs uppercase'>
-          <span className='bg-background text-muted-foreground px-2'>
+        <div
+          className={cn(
+            'relative flex justify-center',
+            isPlain ? 'text-sm' : 'text-xs uppercase'
+          )}
+        >
+          <span
+            className={cn(
+              'bg-background text-muted-foreground',
+              isPlain ? 'px-3' : 'px-2'
+            )}
+          >
             {t('Or continue with')}
           </span>
         </div>
@@ -166,7 +180,10 @@ export function OAuthProviders({
               type='button'
               disabled={disabled || isLoading || extraDisabled}
               onClick={onClick}
-              className='h-11 w-full justify-center gap-2 rounded-lg'
+              className={cn(
+                'w-full justify-center gap-2',
+                isPlain ? 'h-9 rounded-md' : 'h-11 rounded-lg'
+              )}
             >
               {icon}
               {label}

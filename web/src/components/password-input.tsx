@@ -30,11 +30,13 @@ type PasswordInputProps = Omit<
   'type'
 > & {
   ref?: React.Ref<HTMLInputElement>
+  inputClassName?: string
 }
 
 export function PasswordInput({
   className,
   disabled,
+  inputClassName,
   ref,
   ...props
 }: PasswordInputProps) {
@@ -48,6 +50,7 @@ export function PasswordInput({
         type={showPassword ? 'text' : 'password'}
         ref={ref}
         disabled={disabled}
+        className={inputClassName}
         {...props}
       />
       <Button
