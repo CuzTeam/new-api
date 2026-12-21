@@ -159,7 +159,9 @@ export function EmailThemeCustomizer(props: EmailThemeCustomizerProps) {
   const textFields = data?.texts ?? []
   const isDirty =
     imageFields.some(
-      (field) => (imageDraft[field.key] ?? field.value) !== field.value
+      (field) =>
+        (imageDraft[field.key] ?? (field.overridden ? field.value : '')) !==
+        (field.overridden ? field.value : '')
     ) ||
     textFields.some(
       (field) => (textDraft[field.key] ?? field.value) !== field.value
@@ -170,9 +172,10 @@ export function EmailThemeCustomizer(props: EmailThemeCustomizerProps) {
     field: EmailThemeCustomizationImageField,
     value: string
   ) => {
+    const baseline = field.overridden ? field.value : ''
     setImageDrafts((previous) => {
       const current = { ...previous[themeKindKey] }
-      if (value === field.value) {
+      if (value === baseline) {
         delete current[field.key]
       } else {
         current[field.key] = value
@@ -217,7 +220,7 @@ export function EmailThemeCustomizer(props: EmailThemeCustomizerProps) {
       images: Object.fromEntries(
         data.images.map((field) => [
           field.key,
-          imageDraft[field.key] ?? field.value,
+          imageDraft[field.key] ?? (field.overridden ? field.value : ''),
         ])
       ),
       texts: Object.fromEntries(
@@ -311,7 +314,11 @@ export function EmailThemeCustomizer(props: EmailThemeCustomizerProps) {
                     type='text'
                     inputMode='url'
                     autoComplete='off'
-                    value={imageDraft[field.key] ?? field.value}
+                    placeholder={field.default}
+                    value={
+                      imageDraft[field.key] ??
+                      (field.overridden ? field.value : '')
+                    }
                     onChange={(event) =>
                       handleImageChange(field, event.target.value)
                     }
