@@ -104,8 +104,14 @@ function createApiMock(options: ApiMockOptions = {}) {
       kind,
       lang,
       images: imageBase.map((field) => {
-        const value = imageOverrides.get(imageKey)?.[field.key] ?? field.value
-        return { ...field, value, overridden: value !== field.default }
+        const raw = imageOverrides.get(imageKey)?.[field.key]
+        const overridden =
+          raw !== undefined && raw !== '' && raw !== field.default
+        return {
+          ...field,
+          value: overridden ? raw : field.value,
+          overridden,
+        }
       }),
       texts: textBase.map((field) => {
         const value = textOverrides.get(textKey)?.[field.key] ?? field.value
@@ -279,12 +285,21 @@ describe('email theme customizer', () => {
     const intro = within(sidebar).getByRole('textbox', { name: 'Intro' })
     expect(intro).toHaveValue('en password_reset intro')
     expect(intro.tagName).toBe('TEXTAREA')
-    expect(within(sidebar).getByRole('textbox', { name: 'Logo' })).toHaveValue(
+    const logo = within(sidebar).getByRole('textbox', { name: 'Logo' })
+    expect(logo).toHaveValue('')
+    expect(logo).toHaveAttribute(
+      'placeholder',
       'https://assets.example.com/logo.png'
     )
-    expect(
-      within(sidebar).getByRole('textbox', { name: 'Cover image' })
-    ).toBeVisible()
+    const cover = within(sidebar).getByRole('textbox', {
+      name: 'Cover image',
+    })
+    expect(cover).toBeVisible()
+    expect(cover).toHaveValue('')
+    expect(cover).toHaveAttribute(
+      'placeholder',
+      'https://assets.example.com/cover.png'
+    )
     expect(within(sidebar).getByText('Images')).toBeVisible()
     expect(
       within(sidebar).getByText(
@@ -362,7 +377,7 @@ describe('email theme customizer', () => {
       lang: 'en',
       images: {
         logo: 'https://cdn.example.com/logo.png',
-        cover: 'https://assets.example.com/cover.png',
+        cover: '',
       },
       texts: {
         'email.welcome.subject': 'Hello {{.SystemName}}',
@@ -383,9 +398,59 @@ describe('email theme customizer', () => {
     await waitFor(() =>
       expect(apiMock.previewRequests.length).toBeGreaterThan(previewCountBefore)
     )
-    expect(within(sidebar).getByRole('textbox', { name: 'Logo' })).toHaveValue(
-      'https://cdn.example.com/logo.png'
+    const savedLogo = within(sidebar).getByRole('textbox', { name: 'Logo' })
+    expect(savedLogo).toHaveValue('https://cdn.example.com/logo.png')
+    expect(savedLogo).toHaveAttribute(
+      'placeholder',
+      'https://assets.example.com/logo.png'
     )
+  })
+
+  it('shows image defaults as placeholders and clears an override when the field is emptied', async () => {
+    const apiMock = createApiMock()
+    const user = userEvent.setup()
+
+    await renderSection()
+
+    const sidebar = await screen.findByRole('complementary', {
+      name: 'Template content',
+    })
+    const logo = await within(sidebar).findByRole('textbox', { name: 'Logo' })
+    expect(logo).toHaveValue('')
+    expect(logo).toHaveAttribute(
+      'placeholder',
+      'https://assets.example.com/logo.png'
+    )
+
+    await user.type(logo, 'https://cdn.example.com/custom-logo.png')
+    await user.click(
+      within(sidebar).getByRole('button', { name: 'Save content' })
+    )
+    await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(1))
+    expect(apiMock.saveRequests[0].images?.logo).toBe(
+      'https://cdn.example.com/custom-logo.png'
+    )
+    await waitFor(() =>
+      expect(
+        within(sidebar).getByRole('textbox', { name: 'Logo' })
+      ).toHaveValue('https://cdn.example.com/custom-logo.png')
+    )
+
+    const savedLogo = within(sidebar).getByRole('textbox', { name: 'Logo' })
+    await user.clear(savedLogo)
+    await user.click(
+      within(sidebar).getByRole('button', { name: 'Save content' })
+    )
+    await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(2))
+    expect(apiMock.saveRequests[1].images?.logo).toBe('')
+    await waitFor(() =>
+      expect(
+        within(sidebar).getByRole('textbox', { name: 'Logo' })
+      ).toHaveValue('')
+    )
+    expect(
+      within(sidebar).getByRole('textbox', { name: 'Logo' })
+    ).toHaveAttribute('placeholder', 'https://assets.example.com/logo.png')
   })
 
   it('preserves drafts when switching template and language and shares images across languages', async () => {
@@ -417,7 +482,12 @@ describe('email theme customizer', () => {
     expect(
       await within(sidebar).findByRole('textbox', { name: 'Subject' })
     ).toHaveValue('en activation subject')
-    expect(within(sidebar).getByRole('textbox', { name: 'Logo' })).toHaveValue(
+    const activationLogo = within(sidebar).getByRole('textbox', {
+      name: 'Logo',
+    })
+    expect(activationLogo).toHaveValue('')
+    expect(activationLogo).toHaveAttribute(
+      'placeholder',
       'https://assets.example.com/logo.png'
     )
     expect(
