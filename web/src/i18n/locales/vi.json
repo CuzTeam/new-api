@@ -8073,8 +8073,17 @@
     "，": ", ",
     "，and ": " và ",
     "Registration progress": "Tiến độ đăng ký",
-    "Enter your email below to create your account.": "Nhập email của bạn bên dưới để tạo tài khoản.",
-    "Choose a username and a strong password.": "Chọn tên người dùng và mật khẩu mạnh.",
-    "Review your details and create your account.": "Xem lại thông tin của bạn và tạo tài khoản."
+    "Login Page Background": "Nền trang đăng nhập",
+    "Register Page Background": "Nền trang đăng ký",
+    "Login Form Position": "Vị trí biểu mẫu đăng nhập",
+    "Register Form Position": "Vị trí biểu mẫu đăng ký",
+    "Left": "Bên trái",
+    "Right": "Bên phải",
+    "Pause background video": "Tạm dừng video nền",
+    "Play background video": "Phát video nền",
+    "Enter an http(s) URL or a path starting with /": "Nhập URL http(s) hoặc đường dẫn bắt đầu bằng /",
+    "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.": "URL ảnh hoặc video nền (tùy chọn). Để trống để dùng video vệt sao tích hợp. Hỗ trợ JPG, PNG, WebP, GIF, MP4 và WebM.",
+    "Desktop only. Mobile always shows the form without the background.": "Chỉ áp dụng trên máy tính. Trên di động, biểu mẫu luôn hiển thị không có nền.",
+    "Auth page form position must be left or right": "Vị trí biểu mẫu phải là bên trái hoặc bên phải"
   }
 }

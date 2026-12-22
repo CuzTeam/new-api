@@ -8073,8 +8073,17 @@
     "，": ", ",
     "，and ": " и ",
     "Registration progress": "Прогресс регистрации",
-    "Enter your email below to create your account.": "Введите адрес электронной почты ниже, чтобы создать аккаунт.",
-    "Choose a username and a strong password.": "Выберите имя пользователя и надежный пароль.",
-    "Review your details and create your account.": "Проверьте данные и создайте аккаунт."
+    "Login Page Background": "Фон страницы входа",
+    "Register Page Background": "Фон страницы регистрации",
+    "Login Form Position": "Положение формы входа",
+    "Register Form Position": "Положение формы регистрации",
+    "Left": "Слева",
+    "Right": "Справа",
+    "Pause background video": "Приостановить фоновое видео",
+    "Play background video": "Воспроизвести фоновое видео",
+    "Enter an http(s) URL or a path starting with /": "Введите URL-адрес http(s) или путь, начинающийся с /",
+    "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.": "URL фонового изображения или видео (необязательно). Оставьте пустым, чтобы использовать встроенное видео со звездными треками. Поддерживаются JPG, PNG, WebP, GIF, MP4 и WebM.",
+    "Desktop only. Mobile always shows the form without the background.": "Только для компьютеров. На мобильных устройствах форма всегда отображается без фона.",
+    "Auth page form position must be left or right": "Положение формы должно быть слева или справа"
   }
 }

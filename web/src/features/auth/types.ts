@@ -94,6 +94,10 @@ export interface SystemStatus {
     version?: string
     system_name?: string
     logo?: string
+    login_page_background?: string
+    register_page_background?: string
+    login_page_form_position?: string
+    register_page_form_position?: string
     github_oauth?: boolean
     github_client_id?: string
     discord_oauth?: boolean
@@ -141,6 +145,10 @@ export interface SystemStatus {
   version?: string
   system_name?: string
   logo?: string
+  login_page_background?: string
+  register_page_background?: string
+  login_page_form_position?: string
+  register_page_form_position?: string
   github_oauth?: boolean
   github_client_id?: string
   discord_oauth?: boolean

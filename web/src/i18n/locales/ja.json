@@ -8073,8 +8073,17 @@
     "，": "、",
     "，and ": "、",
     "Registration progress": "登録の進行状況",
-    "Enter your email below to create your account.": "メールアドレスを入力してアカウントを作成してください。",
-    "Choose a username and a strong password.": "ユーザー名と強力なパスワードを設定してください。",
-    "Review your details and create your account.": "入力内容を確認してアカウントを作成してください。"
+    "Login Page Background": "ログインページの背景",
+    "Register Page Background": "登録ページの背景",
+    "Login Form Position": "ログインフォームの位置",
+    "Register Form Position": "登録フォームの位置",
+    "Left": "左",
+    "Right": "右",
+    "Pause background video": "背景動画を一時停止",
+    "Play background video": "背景動画を再生",
+    "Enter an http(s) URL or a path starting with /": "http(s) URL または / で始まるパスを入力してください",
+    "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.": "背景画像または動画の URL（任意）。空欄の場合は組み込みの星空動画を使用します。JPG、PNG、WebP、GIF、MP4、WebM に対応しています。",
+    "Desktop only. Mobile always shows the form without the background.": "デスクトップのみ有効です。モバイルでは背景を表示せず、常にフォームのみを表示します。",
+    "Auth page form position must be left or right": "フォームの位置は「左」または「右」に設定してください"
   }
 }

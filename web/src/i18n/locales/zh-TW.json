@@ -8073,8 +8073,17 @@
     "，": "，",
     "，and ": "，並",
     "Registration progress": "註冊進度",
-    "Enter your email below to create your account.": "在下方輸入你的電子郵件，建立你的帳戶。",
-    "Choose a username and a strong password.": "選擇一個使用者名稱和強密碼。",
-    "Review your details and create your account.": "核對你的資料並建立帳戶。"
+    "Login Page Background": "登入頁背景",
+    "Register Page Background": "註冊頁背景",
+    "Login Form Position": "登入頁表單位置",
+    "Register Form Position": "註冊頁表單位置",
+    "Left": "靠左",
+    "Right": "靠右",
+    "Pause background video": "暫停背景影片",
+    "Play background video": "播放背景影片",
+    "Enter an http(s) URL or a path starting with /": "請輸入 http(s) URL 或以 / 開頭的路徑",
+    "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.": "背景圖片或影片 URL（選填）。留空則使用內建星空影片。支援 JPG、PNG、WebP、GIF、MP4 和 WebM。",
+    "Desktop only. Mobile always shows the form without the background.": "僅桌面端生效。行動裝置不顯示背景，始終只顯示表單。",
+    "Auth page form position must be left or right": "表單位置必須為靠左或靠右"
   }
 }

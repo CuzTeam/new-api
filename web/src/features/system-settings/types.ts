@@ -207,6 +207,10 @@ export type SiteSettings = {
   Notice: string
   SystemName: string
   Logo: string
+  LoginPageBackground: string
+  RegisterPageBackground: string
+  LoginPageFormPosition: string
+  RegisterPageFormPosition: string
   EmailTheme: string
   Footer: string
   About: string

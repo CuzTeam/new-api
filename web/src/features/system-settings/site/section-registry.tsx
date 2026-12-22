@@ -39,6 +39,12 @@ const SITE_SECTIONS = [
         defaultValues={{
           SystemName: settings.SystemName,
           Logo: settings.Logo,
+          LoginPageBackground: settings.LoginPageBackground,
+          RegisterPageBackground: settings.RegisterPageBackground,
+          LoginPageFormPosition:
+            settings.LoginPageFormPosition === 'right' ? 'right' : 'left',
+          RegisterPageFormPosition:
+            settings.RegisterPageFormPosition === 'right' ? 'right' : 'left',
           Footer: settings.Footer,
           About: settings.About,
           HomePageContent: settings.HomePageContent,

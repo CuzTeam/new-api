@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Link, useLocation } from '@tanstack/react-router'
+import { useLocation } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import {
   useEffect,
@@ -38,6 +38,7 @@ import { Form } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { register, wechatLoginByCode } from '@/features/auth/api'
+import { AUTH_PRIMARY_BUTTON_CLASS } from '@/features/auth/components/auth-form-classes'
 import { AuthSplitLayout } from '@/features/auth/components/auth-split-layout'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
@@ -335,15 +336,6 @@ export function SignUpForm() {
     )
   }
 
-  let subtitle = ''
-  if (activeStep === 'verify') {
-    subtitle = t('Enter your email below to create your account.')
-  } else if (activeStep === 'account') {
-    subtitle = t('Choose a username and a strong password.')
-  } else {
-    subtitle = t('Review your details and create your account.')
-  }
-
   const wechatDialog = hasWeChatLogin ? (
     <Dialog
       open={isWeChatDialogOpen}
@@ -410,91 +402,56 @@ export function SignUpForm() {
     </Dialog>
   ) : null
 
-  function renderSignInPrompt() {
-    return (
-      <p className='text-muted-foreground text-center text-sm text-balance'>
-        {t('Already have an account?')}{' '}
-        <Link
-          to='/sign-in'
-          className='hover:text-foreground underline underline-offset-4'
-        >
-          {t('Sign in')}
-        </Link>
-      </p>
-    )
-  }
-
   if (!registrationEnabled) {
     return (
-      <AuthSplitLayout>
-        <div className='flex w-full flex-col gap-6'>
-          <h1 className='text-center text-2xl font-bold'>
-            {t('Create an account')}
-          </h1>
-          <Alert>
-            <AlertDescription>
-              {t('New user registration has been disabled by administrator')}
-            </AlertDescription>
-          </Alert>
-          {renderSignInPrompt()}
-        </div>
+      <AuthSplitLayout mode='sign-up'>
+        <Alert>
+          <AlertDescription>
+            {t('New user registration has been disabled by administrator')}
+          </AlertDescription>
+        </Alert>
       </AuthSplitLayout>
     )
   }
 
   if (!passwordRegisterEnabled) {
     return (
-      <AuthSplitLayout>
-        <div className='flex w-full flex-col gap-6'>
-          <h1 className='text-center text-2xl font-bold'>
-            {t('Create an account')}
-          </h1>
-          <Alert>
-            <AlertDescription>
-              {t(
-                'Password registration has been disabled by administrator, please use third-party account verification'
-              )}
-            </AlertDescription>
-          </Alert>
-          <LegalConsent
+      <AuthSplitLayout mode='sign-up'>
+        <Alert>
+          <AlertDescription>
+            {t(
+              'Password registration has been disabled by administrator, please use third-party account verification'
+            )}
+          </AlertDescription>
+        </Alert>
+        <LegalConsent
+          status={status}
+          checked={agreedToLegal}
+          onCheckedChange={setAgreedToLegal}
+          variant='plain'
+        />
+        {oauthRegisterEnabled && (
+          <OAuthProviders
             status={status}
-            checked={agreedToLegal}
-            onCheckedChange={setAgreedToLegal}
             variant='plain'
+            disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
+            onWeChatLogin={hasWeChatLogin ? handleOpenWeChatDialog : undefined}
+            isWeChatLoading={isWeChatSubmitting}
           />
-          {oauthRegisterEnabled && (
-            <OAuthProviders
-              status={status}
-              variant='plain'
-              disabled={isLoading || (requiresLegalConsent && !agreedToLegal)}
-              onWeChatLogin={
-                hasWeChatLogin ? handleOpenWeChatDialog : undefined
-              }
-              isWeChatLoading={isWeChatSubmitting}
-            />
-          )}
-          {renderSignInPrompt()}
-          {wechatDialog}
-        </div>
+        )}
+        {wechatDialog}
       </AuthSplitLayout>
     )
   }
 
   return (
-    <AuthSplitLayout progress={(activeIndex + 1) / steps.length}>
+    <AuthSplitLayout mode='sign-up' progress={(activeIndex + 1) / steps.length}>
       <Form {...form}>
         <form
           onSubmit={handleFormSubmit}
           noValidate
           className='flex w-full flex-col gap-6'
         >
-          <div className='flex flex-col items-center gap-1 text-center'>
-            <h1 className='text-2xl font-bold'>{t('Create an account')}</h1>
-            <p className='text-muted-foreground text-sm text-balance'>
-              {subtitle}
-            </p>
-          </div>
-
           {activeStep === 'verify' && (
             <SignUpVerifyFields
               form={form}
@@ -540,7 +497,7 @@ export function SignUpForm() {
           <Button
             type='submit'
             disabled={submitDisabled}
-            className='bg-foreground text-background hover:bg-foreground/90 h-9 w-full rounded-md'
+            className={AUTH_PRIMARY_BUTTON_CLASS}
           >
             {isLoading ? (
               <Loader2 className='size-4 animate-spin' aria-hidden='true' />
@@ -572,8 +529,6 @@ export function SignUpForm() {
               isWeChatLoading={isWeChatSubmitting}
             />
           )}
-
-          {isFirstStep && renderSignInPrompt()}
         </form>
       </Form>
       {wechatDialog}
