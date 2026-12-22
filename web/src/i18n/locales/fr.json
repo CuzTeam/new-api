@@ -8072,6 +8072,18 @@
     "、": ", ",
     "，": ", ",
     "，and ": " et ",
-    "Registration progress": "Progression de l'inscription"
+    "Registration progress": "Progression de l'inscription",
+    "Login Page Background": "Arrière-plan de la page de connexion",
+    "Register Page Background": "Arrière-plan de la page d'inscription",
+    "Login Form Position": "Position du formulaire de connexion",
+    "Register Form Position": "Position du formulaire d'inscription",
+    "Left": "À gauche",
+    "Right": "À droite",
+    "Pause background video": "Mettre en pause la vidéo d'arrière-plan",
+    "Play background video": "Lire la vidéo d'arrière-plan",
+    "Enter an http(s) URL or a path starting with /": "Saisissez une URL http(s) ou un chemin commençant par /",
+    "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.": "URL d'image ou de vidéo d'arrière-plan (facultatif). Laissez vide pour utiliser la vidéo intégrée des traînées d'étoiles. Formats pris en charge : JPG, PNG, WebP, GIF, MP4 et WebM.",
+    "Desktop only. Mobile always shows the form without the background.": "Uniquement sur ordinateur. Sur mobile, le formulaire s'affiche toujours sans l'arrière-plan.",
+    "Auth page form position must be left or right": "La position du formulaire doit être à gauche ou à droite"
   }
 }

@@ -85,6 +85,10 @@ func InitOptionMap() {
 	common.OptionMap["Footer"] = common.Footer
 	common.OptionMap["SystemName"] = common.SystemName
 	common.OptionMap["Logo"] = common.Logo
+	common.OptionMap["LoginPageBackground"] = common.LoginPageBackground
+	common.OptionMap["RegisterPageBackground"] = common.RegisterPageBackground
+	common.OptionMap["LoginPageFormPosition"] = common.LoginPageFormPosition
+	common.OptionMap["RegisterPageFormPosition"] = common.RegisterPageFormPosition
 	common.OptionMap["ServerAddress"] = ""
 	common.OptionMap["TaskPublicAddress"] = system_setting.TaskPublicAddress
 	common.OptionMap["WorkerUrl"] = system_setting.WorkerUrl
@@ -294,6 +298,16 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
+	}
+	if key == "LoginPageBackground" || key == "RegisterPageBackground" {
+		if !common.IsValidAuthPageBackground(value) {
+			return common.NewMessage("Enter an http(s) URL or a path starting with /")
+		}
+	}
+	if key == "LoginPageFormPosition" || key == "RegisterPageFormPosition" {
+		if value != common.AuthPageFormPositionLeft && value != common.AuthPageFormPositionRight {
+			return common.NewMessage("Auth page form position must be left or right")
+		}
 	}
 	return nil
 }
@@ -641,6 +655,14 @@ func updateOptionMap(key string, value string) (err error) {
 		common.SystemName = value
 	case "Logo":
 		common.Logo = value
+	case "LoginPageBackground":
+		common.LoginPageBackground = common.NormalizeAuthPageBackground(value)
+	case "RegisterPageBackground":
+		common.RegisterPageBackground = common.NormalizeAuthPageBackground(value)
+	case "LoginPageFormPosition":
+		common.LoginPageFormPosition = common.NormalizeAuthPageFormPosition(value)
+	case "RegisterPageFormPosition":
+		common.RegisterPageFormPosition = common.NormalizeAuthPageFormPosition(value)
 	case "WeChatServerAddress":
 		common.WeChatServerAddress = value
 	case "WeChatServerToken":

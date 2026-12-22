@@ -23,7 +23,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
@@ -100,8 +100,13 @@ describe('AuthSplitLayout', () => {
     expect(video?.loop).toBe(true)
     expect(video?.playsInline).toBe(true)
 
-    const cover = video?.closest('[aria-hidden="true"]')
+    const cover = document.querySelector(
+      '[data-slot="auth-split-media-column"]'
+    )
     expect(cover).toHaveClass('hidden', 'lg:block')
+    expect(
+      screen.getByRole('button', { name: /background video/ })
+    ).toBeVisible()
   })
 
   test('renders the shared switch with Sign in active on the sign-in page', async () => {
@@ -137,5 +142,91 @@ describe('AuthSplitLayout', () => {
     const heading = await screen.findByRole('heading', { level: 1 })
     expect(heading).toHaveTextContent('Sign in')
     expect(within(heading).queryByRole('link', { name: 'Sign up' })).toBeNull()
+  })
+
+  test('uses the login page background and form side independently of registration', async () => {
+    renderSplitLayout(undefined, 'sign-in', {
+      register_enabled: true,
+      login_page_background: 'https://cdn.example.com/login-bg.jpg',
+      login_page_form_position: 'right',
+      register_page_background: 'https://cdn.example.com/register-bg.jpg',
+      register_page_form_position: 'left',
+    })
+
+    await screen.findByRole('heading', { level: 1 })
+    const image = document.querySelector(
+      'img[src="https://cdn.example.com/login-bg.jpg"]'
+    )
+    expect(image).not.toBeNull()
+    expect(document.querySelector('video')).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /background video/ })
+    ).toBeNull()
+    expect(
+      document.querySelector('[data-slot="auth-split-form-column"]')
+    ).toHaveClass('lg:order-2')
+    expect(
+      document.querySelector('[data-slot="auth-split-media-column"]')
+    ).toHaveClass('lg:order-1')
+  })
+
+  test('uses the registration page background and form side independently of login', async () => {
+    renderSplitLayout(undefined, 'sign-up', {
+      register_enabled: true,
+      login_page_background: 'https://cdn.example.com/login-bg.jpg',
+      login_page_form_position: 'right',
+      register_page_background: 'https://cdn.example.com/register-bg.mp4',
+      register_page_form_position: 'left',
+    })
+
+    await screen.findByRole('heading', { level: 1 })
+    const video = document.querySelector('video')
+    expect(video).toHaveAttribute(
+      'src',
+      'https://cdn.example.com/register-bg.mp4'
+    )
+    expect(video).not.toHaveAttribute('poster')
+    expect(
+      document.querySelector('[data-slot="auth-split-form-column"]')
+    ).toHaveClass('lg:order-1')
+    expect(
+      document.querySelector('[data-slot="auth-split-media-column"]')
+    ).toHaveClass('lg:order-2')
+  })
+
+  test('updates the accessible background video control label with playback state', async () => {
+    renderSplitLayout(undefined, 'sign-up')
+
+    await screen.findByRole('heading', { level: 1 })
+    const video = document.querySelector('video')
+    expect(video).not.toBeNull()
+    const control = screen.getByRole('button', {
+      name: 'Play background video',
+    })
+
+    fireEvent.play(video as HTMLVideoElement)
+    expect(
+      await screen.findByRole('button', { name: 'Pause background video' })
+    ).toBe(control)
+
+    fireEvent.pause(video as HTMLVideoElement)
+    expect(
+      await screen.findByRole('button', { name: 'Play background video' })
+    ).toBe(control)
+  })
+
+  test('falls back to the built-in background when the configured URL is invalid', async () => {
+    renderSplitLayout(undefined, 'sign-in', {
+      register_enabled: true,
+      login_page_background: 'javascript:alert(1)',
+    })
+
+    await screen.findByRole('heading', { level: 1 })
+    const video = document.querySelector('video')
+    expect(video).toHaveAttribute('src', '/auth/guided-registration.mp4')
+    expect(video).toHaveAttribute(
+      'poster',
+      '/auth/guided-registration-poster.jpg'
+    )
   })
 })

@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { isValidAuthPageBackground } from '@/features/auth/lib/auth-page'
 
 import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { FormNavigationGuard } from '../components/form-navigation-guard'
@@ -51,6 +53,10 @@ const _systemInfoSchema = z.object({
   ServerAddress: z.string().optional(),
   TaskPublicAddress: z.string().refine(isValidTaskPublicAddress),
   Logo: z.string().url().optional().or(z.literal('')),
+  LoginPageBackground: z.string().trim().refine(isValidAuthPageBackground),
+  RegisterPageBackground: z.string().trim().refine(isValidAuthPageBackground),
+  LoginPageFormPosition: z.enum(['left', 'right']),
+  RegisterPageFormPosition: z.enum(['left', 'right']),
   Footer: z.string().optional(),
   About: z.string().optional(),
   HomePageContent: z.string().optional(),
@@ -83,6 +89,14 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
     ServerAddress: normalizeValue(defaultValues.ServerAddress),
     TaskPublicAddress: normalizeValue(defaultValues.TaskPublicAddress),
     Logo: normalizeValue(defaultValues.Logo),
+    LoginPageBackground: normalizeValue(defaultValues.LoginPageBackground),
+    RegisterPageBackground: normalizeValue(
+      defaultValues.RegisterPageBackground
+    ),
+    LoginPageFormPosition:
+      defaultValues.LoginPageFormPosition === 'right' ? 'right' : 'left',
+    RegisterPageFormPosition:
+      defaultValues.RegisterPageFormPosition === 'right' ? 'right' : 'left',
     Footer: normalizeValue(defaultValues.Footer),
     About: normalizeValue(defaultValues.About),
     HomePageContent: normalizeValue(defaultValues.HomePageContent),
@@ -107,6 +121,20 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
         ),
     }),
     Logo: z.string().url().optional().or(z.literal('')),
+    LoginPageBackground: z
+      .string()
+      .trim()
+      .refine(isValidAuthPageBackground, {
+        error: () => t('Enter an http(s) URL or a path starting with /'),
+      }),
+    RegisterPageBackground: z
+      .string()
+      .trim()
+      .refine(isValidAuthPageBackground, {
+        error: () => t('Enter an http(s) URL or a path starting with /'),
+      }),
+    LoginPageFormPosition: z.enum(['left', 'right']),
+    RegisterPageFormPosition: z.enum(['left', 'right']),
     Footer: z.string().optional(),
     About: z.string().optional(),
     HomePageContent: z.string().optional(),
@@ -228,6 +256,126 @@ export function SystemInfoSection({ defaultValues }: SystemInfoSectionProps) {
                     </FormControl>
                     <FormDescription>
                       {t('URL to your logo image (optional)')}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='LoginPageBackground'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Login Page Background')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder='https://cdn.example.com/login-bg.jpg'
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='LoginPageFormPosition'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Login Form Position')}</FormLabel>
+                    <FormControl>
+                      <ToggleGroup
+                        aria-label={t('Login Form Position')}
+                        value={[field.value]}
+                        onValueChange={(values) => {
+                          const next = values[0]
+                          if (next === 'left' || next === 'right') {
+                            field.onChange(next)
+                          }
+                        }}
+                        variant='outline'
+                        spacing={2}
+                        className='grid w-full grid-cols-2 gap-2'
+                      >
+                        <ToggleGroupItem value='left' className='w-full'>
+                          {t('Left')}
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value='right' className='w-full'>
+                          {t('Right')}
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Desktop only. Mobile always shows the form without the background.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='RegisterPageBackground'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Register Page Background')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder='https://cdn.example.com/register-bg.jpg'
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='RegisterPageFormPosition'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Register Form Position')}</FormLabel>
+                    <FormControl>
+                      <ToggleGroup
+                        aria-label={t('Register Form Position')}
+                        value={[field.value]}
+                        onValueChange={(values) => {
+                          const next = values[0]
+                          if (next === 'left' || next === 'right') {
+                            field.onChange(next)
+                          }
+                        }}
+                        variant='outline'
+                        spacing={2}
+                        className='grid w-full grid-cols-2 gap-2'
+                      >
+                        <ToggleGroupItem value='left' className='w-full'>
+                          {t('Left')}
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value='right' className='w-full'>
+                          {t('Right')}
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Desktop only. Mobile always shows the form without the background.'
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

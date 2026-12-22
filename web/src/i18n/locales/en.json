@@ -8072,6 +8072,18 @@
     "、": ", ",
     "，": ", ",
     "，and ": ", and ",
-    "Registration progress": "Registration progress"
+    "Registration progress": "Registration progress",
+    "Login Page Background": "Login Page Background",
+    "Register Page Background": "Register Page Background",
+    "Login Form Position": "Login Form Position",
+    "Register Form Position": "Register Form Position",
+    "Left": "Left",
+    "Right": "Right",
+    "Pause background video": "Pause background video",
+    "Play background video": "Play background video",
+    "Enter an http(s) URL or a path starting with /": "Enter an http(s) URL or a path starting with /",
+    "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.": "Background image or video URL (optional). Leave empty to use the built-in star-trail video. Supports JPG, PNG, WebP, GIF, MP4, and WebM.",
+    "Desktop only. Mobile always shows the form without the background.": "Desktop only. Mobile always shows the form without the background.",
+    "Auth page form position must be left or right": "Auth page form position must be left or right"
   }
 }
