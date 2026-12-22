@@ -35,10 +35,9 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AUTH_INPUT_CLASS } from '@/features/auth/components/auth-form-classes'
 
 import type { SignUpFormValues } from '../types'
-
-const AUTH_INPUT_CLASS = 'h-9 rounded-md px-3'
 
 type SignUpVerifyFieldsProps = {
   form: UseFormReturn<SignUpFormValues>

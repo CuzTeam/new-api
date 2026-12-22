@@ -23,19 +23,28 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 
-import { AuthSplitLayout } from '../components/auth-split-layout'
+import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
-function renderSplitLayout(progress?: number) {
+import { AuthSplitLayout } from '../components/auth-split-layout'
+import type { AuthMode } from '../components/auth-switch-heading'
+import type { SystemStatus } from '../types'
+
+function renderSplitLayout(
+  progress?: number,
+  mode?: AuthMode,
+  status: SystemStatus = { register_enabled: true }
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  client.setQueryData(STATUS_QUERY_KEY, status)
   const rootRoute = createRootRoute({
     component: () => (
       <QueryClientProvider client={client}>
-        <AuthSplitLayout progress={progress}>
+        <AuthSplitLayout progress={progress} mode={mode}>
           <div>form content</div>
         </AuthSplitLayout>
       </QueryClientProvider>
@@ -93,5 +102,40 @@ describe('AuthSplitLayout', () => {
 
     const cover = video?.closest('[aria-hidden="true"]')
     expect(cover).toHaveClass('hidden', 'lg:block')
+  })
+
+  test('renders the shared switch with Sign in active on the sign-in page', async () => {
+    renderSplitLayout(undefined, 'sign-in')
+
+    const heading = await screen.findByRole('heading', { level: 1 })
+    expect(heading).toBeVisible()
+    expect(heading).toHaveTextContent('Sign in')
+    expect(heading).toHaveTextContent('Sign up')
+    expect(
+      within(heading).getByRole('link', { name: 'Sign up' })
+    ).toHaveAttribute('href', '/sign-up')
+    expect(within(heading).queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expect(document.querySelector('video')).not.toBeNull()
+  })
+
+  test('renders the shared switch with Sign up active on the sign-up page', async () => {
+    renderSplitLayout(undefined, 'sign-up')
+
+    const heading = await screen.findByRole('heading', { level: 1 })
+    expect(heading).toBeVisible()
+    expect(heading).toHaveTextContent('Sign in')
+    expect(heading).toHaveTextContent('Sign up')
+    expect(
+      within(heading).getByRole('link', { name: 'Sign in' })
+    ).toHaveAttribute('href', '/sign-in')
+    expect(within(heading).queryByRole('link', { name: 'Sign up' })).toBeNull()
+  })
+
+  test('hides the Sign up switch on sign-in while registration is closed', async () => {
+    renderSplitLayout(undefined, 'sign-in', { register_enabled: false })
+
+    const heading = await screen.findByRole('heading', { level: 1 })
+    expect(heading).toHaveTextContent('Sign in')
+    expect(within(heading).queryByRole('link', { name: 'Sign up' })).toBeNull()
   })
 })

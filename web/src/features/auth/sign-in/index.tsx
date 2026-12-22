@@ -16,48 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, useSearch } from '@tanstack/react-router'
-import { useTranslation } from 'react-i18next'
+import { useSearch } from '@tanstack/react-router'
 
-import { useStatus } from '@/hooks/use-status'
-
-import { AuthLayout } from '../auth-layout'
-import { TermsFooter } from '../components/terms-footer'
+import { AuthSplitLayout } from '../components/auth-split-layout'
 import { UserAuthForm } from './components/user-auth-form'
 
 export function SignIn() {
-  const { t } = useTranslation()
   const { redirect } = useSearch({ from: '/(auth)/sign-in' })
-  const { status } = useStatus()
 
   return (
-    <AuthLayout>
-      <div className='w-full space-y-8'>
-        {/* Title doubles as the switch between the two auth pages; both words
-            live in the same heading so their type can never drift apart. */}
-        <h2 className='flex items-baseline justify-center gap-5 text-2xl font-semibold tracking-tight sm:justify-start'>
-          <span>{t('Sign in')}</span>
-          {/* Fail closed while the registration status is unavailable. */}
-          {status !== null &&
-            !status.self_use_mode_enabled &&
-            status.register_enabled !== false && (
-              <Link
-                to='/sign-up'
-                className='text-muted-foreground hover:text-foreground transition-colors'
-              >
-                {t('Sign up')}
-              </Link>
-            )}
-        </h2>
-
-        <UserAuthForm redirectTo={redirect} />
-
-        <TermsFooter
-          variant='sign-in'
-          status={status}
-          className='text-center'
-        />
-      </div>
-    </AuthLayout>
+    <AuthSplitLayout mode='sign-in'>
+      <UserAuthForm redirectTo={redirect} />
+    </AuthSplitLayout>
   )
 }

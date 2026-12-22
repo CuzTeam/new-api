@@ -23,7 +23,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -49,7 +49,7 @@ async function renderGuidedSignUp(initialStatus: SystemStatus) {
       <Toaster />
     </QueryClientProvider>
   )
-  await screen.findByRole('heading', { level: 1, name: 'Create an account' })
+  await screen.findByRole('heading', { level: 1 })
 }
 
 afterEach(() => {
@@ -57,6 +57,20 @@ afterEach(() => {
 })
 
 describe('guided sign-up', () => {
+  it('uses the shared top switch and has no separate bottom sign-in prompt', async () => {
+    await renderGuidedSignUp({ email_verification: true })
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveTextContent('Sign in')
+    expect(heading).toHaveTextContent('Sign up')
+    expect(
+      within(heading).getByRole('link', { name: 'Sign in' })
+    ).toHaveAttribute('href', '/sign-in')
+    expect(within(heading).queryByRole('link', { name: 'Sign up' })).toBeNull()
+    expect(screen.getAllByRole('link', { name: 'Sign in' })).toHaveLength(1)
+    expect(screen.queryByText('Already have an account?')).toBeNull()
+  })
+
   it('moves through email, account and review steps and submits all values', async () => {
     const user = userEvent.setup()
     const post = vi.spyOn(api, 'post').mockResolvedValue({

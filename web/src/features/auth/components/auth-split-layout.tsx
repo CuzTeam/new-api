@@ -23,10 +23,14 @@ import { useTranslation } from 'react-i18next'
 
 import { useSystemConfig } from '@/hooks/use-system-config'
 
+import { AuthSwitchHeading, type AuthMode } from './auth-switch-heading'
+
 type AuthSplitLayoutProps = {
   children: ReactNode
   /** Completed fraction of the registration flow (0–1). */
   progress?: number
+  /** Renders the shared Sign in / Sign up switch above the form. */
+  mode?: AuthMode
 }
 
 /**
@@ -87,7 +91,10 @@ export function AuthSplitLayout(props: AuthSplitLayoutProps) {
           </Link>
 
           <main className='flex flex-1 items-center justify-center py-8'>
-            <div className='w-full max-w-xs'>{props.children}</div>
+            <div className='flex w-full max-w-xs flex-col gap-6'>
+              {props.mode && <AuthSwitchHeading active={props.mode} />}
+              {props.children}
+            </div>
           </main>
         </div>
 
