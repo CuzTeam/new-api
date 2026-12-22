@@ -2,6 +2,7 @@ package common
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -42,7 +43,16 @@ func IsValidAuthPageBackground(value string) bool {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return false
 	}
-	return parsed.Host != "" && parsed.User == nil
+	if parsed.User != nil || parsed.Hostname() == "" {
+		return false
+	}
+	if port := parsed.Port(); port != "" {
+		parsedPort, err := strconv.Atoi(port)
+		if err != nil || parsedPort < 1 || parsedPort > 65535 {
+			return false
+		}
+	}
+	return true
 }
 
 func NormalizeAuthPageBackground(value string) string {

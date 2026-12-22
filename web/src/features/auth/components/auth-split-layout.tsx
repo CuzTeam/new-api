@@ -22,6 +22,7 @@ import { useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { LanguageSwitcher } from '@/components/language-switcher'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
@@ -56,7 +57,9 @@ export function AuthSplitLayout(props: AuthSplitLayoutProps) {
   const { status } = useStatus()
   const shouldReduceMotion = useReducedMotion()
   const videoRef = useRef<HTMLVideoElement>(null)
-  const [isBackgroundPlaying, setIsBackgroundPlaying] = useState(false)
+  const [playingBackgroundUrl, setPlayingBackgroundUrl] = useState<
+    string | null
+  >(null)
   const progress = Math.min(1, Math.max(0, props.progress ?? 0))
   const showProgress = props.progress !== undefined
 
@@ -74,6 +77,7 @@ export function AuthSplitLayout(props: AuthSplitLayoutProps) {
     normalizeAuthPageFormPosition(configuredPosition) === 'right'
   const isVideoBackground = isVideoAuthBackgroundUrl(backgroundUrl)
   const isDefaultBackground = backgroundUrl === DEFAULT_AUTH_BACKGROUND_URL
+  const isBackgroundPlaying = playingBackgroundUrl === backgroundUrl
 
   useEffect(() => {
     if (!shouldReduceMotion) return
@@ -121,18 +125,21 @@ export function AuthSplitLayout(props: AuthSplitLayoutProps) {
             </div>
           )}
 
-          <Link
-            to='/'
-            className='relative z-10 flex w-fit items-center gap-2 text-sm font-medium'
-          >
-            <img
-              src={logo}
-              alt=''
-              aria-hidden='true'
-              className='size-6 rounded-md object-contain'
-            />
-            <span className='max-w-[14rem] truncate'>{systemName}</span>
-          </Link>
+          <div className='relative z-10 flex items-center justify-between gap-4'>
+            <Link
+              to='/'
+              className='flex w-fit items-center gap-2 text-sm font-medium'
+            >
+              <img
+                src={logo}
+                alt=''
+                aria-hidden='true'
+                className='size-6 rounded-md object-contain'
+              />
+              <span className='max-w-[14rem] truncate'>{systemName}</span>
+            </Link>
+            <LanguageSwitcher />
+          </div>
 
           <main className='flex flex-1 items-center justify-center py-8'>
             <div className='flex w-full max-w-xs flex-col gap-6'>
@@ -168,8 +175,12 @@ export function AuthSplitLayout(props: AuthSplitLayoutProps) {
                 playsInline
                 preload='metadata'
                 tabIndex={-1}
-                onPlay={() => setIsBackgroundPlaying(true)}
-                onPause={() => setIsBackgroundPlaying(false)}
+                onPlay={() => setPlayingBackgroundUrl(backgroundUrl)}
+                onPause={() =>
+                  setPlayingBackgroundUrl((current) =>
+                    current === backgroundUrl ? null : current
+                  )
+                }
                 className={cn(
                   'absolute inset-0 h-full w-full object-cover',
                   isDefaultBackground ? 'object-[66%_50%]' : 'object-center'

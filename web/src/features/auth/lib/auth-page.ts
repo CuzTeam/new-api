@@ -37,15 +37,27 @@ export function isValidAuthPageBackground(value: string): boolean {
     }
   }
   if (value.startsWith('/')) return !value.startsWith('//')
+  if (!/^https?:\/\//i.test(value)) return false
+  const authority = value.slice(value.indexOf('://') + 3).split(/[/?#]/, 1)[0]
+  if (!authority || authority.startsWith(':') || authority.includes('@')) {
+    return false
+  }
 
   try {
     const url = new URL(value)
-    return (
-      (url.protocol === 'http:' || url.protocol === 'https:') &&
-      url.hostname.length > 0 &&
-      url.username === '' &&
-      url.password === ''
-    )
+    if (
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.hostname.length === 0 ||
+      url.username !== '' ||
+      url.password !== ''
+    ) {
+      return false
+    }
+    if (url.port !== '') {
+      const port = Number(url.port)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return false
+    }
+    return true
   } catch {
     return false
   }

@@ -23,7 +23,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
@@ -54,7 +54,7 @@ function renderSplitLayout(
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
-  return render(<RouterProvider router={router} />)
+  return { ...render(<RouterProvider router={router} />), client }
 }
 
 describe('AuthSplitLayout', () => {
@@ -213,6 +213,36 @@ describe('AuthSplitLayout', () => {
     expect(
       await screen.findByRole('button', { name: 'Play background video' })
     ).toBe(control)
+  })
+
+  test('resets the playback control when the background video URL changes', async () => {
+    const { client } = renderSplitLayout(undefined, 'sign-up', {
+      register_enabled: true,
+      register_page_background: 'https://cdn.example.com/first.mp4',
+    })
+
+    await screen.findByRole('heading', { level: 1 })
+    const firstVideo = document.querySelector('video')
+    expect(firstVideo).not.toBeNull()
+    fireEvent.play(firstVideo as HTMLVideoElement)
+    expect(
+      await screen.findByRole('button', { name: 'Pause background video' })
+    ).toBeVisible()
+
+    act(() => {
+      client.setQueryData(STATUS_QUERY_KEY, {
+        register_enabled: true,
+        register_page_background: 'https://cdn.example.com/second.mp4',
+      })
+    })
+
+    expect(
+      await screen.findByRole('button', { name: 'Play background video' })
+    ).toBeVisible()
+    expect(document.querySelector('video')).toHaveAttribute(
+      'src',
+      'https://cdn.example.com/second.mp4'
+    )
   })
 
   test('falls back to the built-in background when the configured URL is invalid', async () => {
