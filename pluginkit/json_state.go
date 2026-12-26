@@ -15,6 +15,7 @@ const (
 	CapabilityJSONClone      = "json-clone@1"
 	CapabilitySubmitSSEDelta = "submit-sse-delta@1"
 	CapabilityJSONOrder      = "json-order@1"
+	CapabilityMediaRead      = "media-read@1"
 	CapabilityDurationAuto   = "duration-auto@1"
 	// Request processing extensions (pluginkit/v1.md).
 	CapabilityRequestRetry   = "request-retry@1"
@@ -38,6 +39,7 @@ var supportedCapabilities = []string{
 	CapabilitySubmitSSEDelta,
 	CapabilityJSONOrder,
 	CapabilityDurationAuto,
+	CapabilityMediaRead,
 	CapabilityRequestRetry,
 	CapabilityRequestState,
 	CapabilityRelayComplete,

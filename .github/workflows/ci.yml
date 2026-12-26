@@ -41,6 +41,7 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'web/**'
+              - 'pkg/billingexpr/testdata/frontend_simulation.json'
               - 'VERSION'
               - '.github/workflows/ci.yml'
 
@@ -114,6 +115,10 @@ jobs:
     if: (github.event.action != 'closed' || github.event.pull_request.merged == true) && needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -134,7 +139,8 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Typecheck
+        if: matrix.shard == 1
         run: bun check -b
 
       - name: Test
-        run: bun run test
+        run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}

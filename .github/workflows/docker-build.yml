@@ -66,9 +66,16 @@ jobs:
           echo "version=$TAG" >> "$GITHUB_OUTPUT"
           echo "Publishing ghcr.io/$IMAGE:$TAG / latest / $SHA8"
 
+  plugin-sync:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/plugin-sync.yml
+    with:
+      tag: ${{ inputs.tag || '' }}
+
   build_single_arch:
     name: Build & push (${{ matrix.arch }}) [native]
-    needs: [prepare]
+    needs: [prepare, plugin-sync]
     strategy:
       fail-fast: false
       matrix:
