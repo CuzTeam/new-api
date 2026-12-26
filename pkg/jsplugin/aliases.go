@@ -45,6 +45,7 @@ type (
 	LoginField             = pluginkit.LoginField
 	LoginStep              = pluginkit.LoginStep
 	MediaInfo              = pluginkit.MediaInfo
+	MediaReader            = pluginkit.MediaReader
 	MediaSource            = pluginkit.MediaSource
 	MediaText              = pluginkit.MediaText
 	Meta                   = pluginkit.Meta
@@ -113,6 +114,7 @@ const (
 	CapabilityDurationAuto   = pluginkit.CapabilityDurationAuto
 	CapabilityJSONClone      = pluginkit.CapabilityJSONClone
 	CapabilityJSONOrder      = pluginkit.CapabilityJSONOrder
+	CapabilityMediaRead      = pluginkit.CapabilityMediaRead
 	CapabilityRelayComplete  = pluginkit.CapabilityRelayComplete
 	CapabilityReplyUsage     = pluginkit.CapabilityReplyUsage
 	CapabilityRequestRetry   = pluginkit.CapabilityRequestRetry
