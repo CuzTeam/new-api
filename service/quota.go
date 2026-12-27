@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 
@@ -228,7 +229,6 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	if tieredOk {
 		quota = tieredQuota
 	}
-
 	totalTokens := usage.TotalTokens
 	var logContent []*common.Message
 	if !usePrice {
@@ -367,6 +367,19 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		quota = tieredQuota
 	}
 
+	usageCostBilling := billing_setting.GetBillingMode(billingModelName) == billing_setting.BillingModeUsageCost
+	var usageCostUSD float64
+	var usageCostQuotaSource string
+	if usageCostBilling {
+		q, costUSD, source, resolved := ResolveUsageCostQuota(billingModelName, groupRatio, usage)
+		quota = q
+		fixedPriceBilling = quota > 0
+		if resolved {
+			usageCostUSD = costUSD
+			usageCostQuotaSource = source
+		}
+	}
+
 	totalTokens := usage.TotalTokens
 	var logContent []*common.Message
 	if !usePrice {
@@ -401,6 +414,15 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
+	}
+	if usageCostBilling {
+		other.SetAdmin("upstream_cost", usageCostUSD)
+		if usageCostQuotaSource != "" {
+			other.SetAdmin("upstream_cost_source", usageCostQuotaSource)
+		}
+		if usageCostQuotaSource == UsageCostSourceReference {
+			logContent = append(logContent, common.NewMessage("Upstream usage.cost missing; billed from synced reference price ({{cost}} USD)", map[string]any{"cost": usageCostUSD}))
+		}
 	}
 	other.MergeAdmin(settlementAdmin)
 	attachQuotaSaturation(ctx, relayInfo, other)

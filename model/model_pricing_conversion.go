@@ -63,7 +63,7 @@ type LegacyBillingDetails struct {
 
 func ResolveLegacyBillingDetails(name string, effective, configured PricingValues) LegacyBillingDetails {
 	details := LegacyBillingDetails{}
-	if effective["billing_setting.billing_mode"] == billing_setting.BillingModeTieredExpr {
+	if mode := effective["billing_setting.billing_mode"]; mode == billing_setting.BillingModeTieredExpr || mode == billing_setting.BillingModeUsageCost {
 		return details
 	}
 	if _, fixed := effective["ModelPrice"]; fixed {
