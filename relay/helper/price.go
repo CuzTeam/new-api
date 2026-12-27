@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
@@ -75,10 +74,8 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	groupRatioInfo := HandleGroupRatio(c, info)
 
 	// Check if this model uses tiered_expr billing
-	if billingMode := billing_setting.GetBillingMode(billingModelName); billingMode == billing_setting.BillingModeTieredExpr {
+	if billing_setting.GetBillingMode(billingModelName) == billing_setting.BillingModeTieredExpr {
 		return modelPriceHelperTiered(c, info, billingModelName, promptTokens, groupRatioInfo)
-	} else if billingMode == billing_setting.BillingModeUsageCost {
-		return modelPriceHelperUsageCost(c, info, billingModelName, promptTokens, groupRatioInfo)
 	}
 
 	var preConsumedQuota int
@@ -342,34 +339,6 @@ func resolveBillingModelName(origin string) string {
 		matched = base
 	}
 	return matched
-}
-
-// modelPriceHelperUsageCost estimates the pre-consume reservation for models
-// billed by the upstream-reported usage.cost (OpenRouter). Settlement uses the
-// reported cost; this reservation is estimated from the synced reference price.
-func modelPriceHelperUsageCost(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
-	if info.ChannelType != constant.ChannelTypeOpenRouter {
-		return hosttypes.PriceData{}, fmt.Errorf("model %s is billed by usage_cost, which only supports OpenRouter channels", billingModelName)
-	}
-	preConsumeMultiplier, err := operation_setting.InputPreConsumeMultiplier()
-	if err != nil {
-		return hosttypes.PriceData{}, err
-	}
-	preConsumedQuota := 0
-	if ref, ok := model.GetModelReferencePrice(billingModelName); ok && ref != nil && ref.InputPer1M > 0 && groupRatioInfo.GroupRatio > 0 {
-		usd := float64(promptTokens) * preConsumeMultiplier * ref.InputPer1M / 1_000_000
-		quota, clamp := common.QuotaFromFloatChecked(usd * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
-		if clamp != nil {
-			logger.LogWarn(c, common.LogText("usage_cost pre-consume quota clamped: model=%s value=%v", billingModelName, clamp.Original))
-		}
-		preConsumedQuota = quota
-	}
-	priceData := hosttypes.PriceData{
-		GroupRatioInfo:    groupRatioInfo,
-		QuotaToPreConsume: preConsumedQuota,
-	}
-	info.PriceData = priceData
-	return priceData, nil
 }
 
 func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {

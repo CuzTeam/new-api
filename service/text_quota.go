@@ -15,7 +15,6 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
@@ -419,21 +418,6 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	adminRejectReason := common.GetContextKeyString(ctx, constant.ContextKeyAdminRejectReason)
 	summary := calculateTextQuotaSummary(ctx, relayInfo, billingUsage)
 
-	// usage_cost billing mode: settle against the upstream-reported usage.cost
-	// (OpenRouter), falling back to the synced reference price estimate.
-	usageCostBilling := billing_setting.GetBillingMode(summary.ModelName) == billing_setting.BillingModeUsageCost
-	var usageCostUSD float64
-	var usageCostQuotaSource string
-	if usageCostBilling {
-		quota, costUSD, source, resolved := ResolveUsageCostQuota(summary.ModelName, summary.GroupRatio, originUsage)
-		summary.Quota = quota
-		summary.FixedPriceBilling = quota > 0
-		if resolved {
-			usageCostUSD = costUSD
-			usageCostQuotaSource = source
-		}
-	}
-
 	var tieredResult *billingexpr.TieredResult
 	var tieredTokens billingexpr.TokenParams
 	tieredBillingApplied := false
@@ -559,15 +543,6 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	}
 
-	if usageCostBilling {
-		other.SetAdmin("upstream_cost", usageCostUSD)
-		if usageCostQuotaSource != "" {
-			other.SetAdmin("upstream_cost_source", usageCostQuotaSource)
-		}
-		if usageCostQuotaSource == UsageCostSourceReference {
-			extraContent = append(extraContent, common.NewMessage("Upstream usage.cost missing; billed from synced reference price ({{cost}} USD)", map[string]any{"cost": usageCostUSD}))
-		}
-	}
 	other.MergeAdmin(settlementAdmin)
 	attachQuotaSaturation(ctx, relayInfo, other)
 

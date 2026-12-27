@@ -197,11 +197,6 @@ func effectiveModelPricing(values map[string]map[string]any, name string) Pricin
 		}
 		return result
 	}
-	if mode == billing_setting.BillingModeUsageCost {
-		// Billed by the upstream usage.cost; no local ratio/price applies.
-		result["billing_setting.billing_mode"] = mode
-		return result
-	}
 	if _, exists := result["ModelPrice"]; exists {
 		return result
 	}
@@ -548,7 +543,7 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 			return fmt.Errorf("unsupported pricing field: %s", key)
 		}
 		if key == "billing_setting.billing_mode" {
-			if value != "ratio" && value != "tiered_expr" && value != billing_setting.BillingModeUsageCost {
+			if value != "ratio" && value != "tiered_expr" {
 				return errors.New("invalid billing mode")
 			}
 			continue
