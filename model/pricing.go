@@ -50,10 +50,54 @@ type Pricing struct {
 	BillingUsageSchema     map[string]jsplugin.UsageFieldSchema `json:"billing_usage_schema,omitempty"`
 	BillingUsageExamples   []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
 	PricingVersion         string                               `json:"pricing_version,omitempty"`
+	// ReferencePrice is the synced display-only reference price (currently the
+	// OpenRouter endpoint median). It is never billed; usage_cost models settle
+	// against the upstream usage.cost.
+	ReferencePrice *PricingReferencePrice `json:"reference_price,omitempty"`
 	// OrdinaryPricing reports that requests outside the plugin variants still
 	// pay the model-level price: chat requests to a plugin relaying the model,
 	// or requests to ordinary channels.
 	OrdinaryPricing bool `json:"ordinary_pricing,omitempty"`
+}
+
+// PricingReferencePrice is the display-only reference price of a model.
+type PricingReferencePrice struct {
+	InputPer1M          float64 `json:"input_per_1m"`
+	OutputPer1M         float64 `json:"output_per_1m"`
+	CacheReadPer1M      float64 `json:"cache_read_per_1m,omitempty"`
+	CacheWritePer1M     float64 `json:"cache_write_per_1m,omitempty"`
+	CacheWrite1hPer1M   float64 `json:"cache_write_1h_per_1m,omitempty"`
+	WebSearchPrice      float64 `json:"web_search_price,omitempty"`
+	ProviderCount       int     `json:"provider_count,omitempty"`
+	ContextLength       int     `json:"context_length,omitempty"`
+	MaxCompletionTokens int     `json:"max_completion_tokens,omitempty"`
+	UptimeLast30M       float64 `json:"uptime_last_30m,omitempty"`
+	Quantization        string  `json:"quantization,omitempty"`
+	Source              string  `json:"source,omitempty"`
+	UpdatedAt           int64   `json:"updated_at,omitempty"`
+	Note                string  `json:"note,omitempty"`
+}
+
+func referencePriceFromModel(ref *ModelReferencePrice) *PricingReferencePrice {
+	if ref == nil {
+		return nil
+	}
+	return &PricingReferencePrice{
+		InputPer1M:          ref.InputPer1M,
+		OutputPer1M:         ref.OutputPer1M,
+		CacheReadPer1M:      ref.CacheReadPer1M,
+		CacheWritePer1M:     ref.CacheWritePer1M,
+		CacheWrite1hPer1M:   ref.CacheWrite1hPer1M,
+		WebSearchPrice:      ref.WebSearchPrice,
+		ProviderCount:       ref.ProviderCount,
+		ContextLength:       ref.ContextLength,
+		MaxCompletionTokens: ref.MaxCompletionTokens,
+		UptimeLast30M:       ref.UptimeLast30M,
+		Quantization:        ref.Quantization,
+		Source:              ref.Source,
+		UpdatedAt:           ref.UpdatedAt,
+		Note:                "billed by upstream usage.cost; reference price only",
+	}
 }
 
 type PricingVendor struct {
@@ -407,10 +451,16 @@ func updatePricing() {
 			audioCompletionRatio := ratio_setting.GetAudioCompletionRatio(model)
 			pricing.AudioCompletionRatio = &audioCompletionRatio
 		}
-		if billingMode := billing_setting.GetBillingMode(model); billingMode == "tiered_expr" {
+		billingMode := billing_setting.GetBillingMode(model)
+		if billingMode == "tiered_expr" {
 			if expr, ok := billing_setting.GetBillingExpr(model); ok && strings.TrimSpace(expr) != "" {
 				pricing.BillingMode = billingMode
 				pricing.BillingExpr = expr
+			}
+		} else if billingMode == billing_setting.BillingModeUsageCost {
+			pricing.BillingMode = billingMode
+			if ref, ok := GetModelReferencePrice(model); ok && ref != nil {
+				pricing.ReferencePrice = referencePriceFromModel(ref)
 			}
 		} else if target, resolved := ResolveTaskModelAlias(pluginGeneration, model); resolved && target.Declared != "" {
 			if tailMode := billing_setting.GetBillingMode(target.Declared); tailMode == "tiered_expr" {

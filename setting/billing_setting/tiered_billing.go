@@ -15,8 +15,12 @@ import (
 )
 
 const (
-	BillingModeRatio        = "ratio"
-	BillingModeTieredExpr   = "tiered_expr"
+	BillingModeRatio      = "ratio"
+	BillingModeTieredExpr = "tiered_expr"
+	// BillingModeUsageCost bills a model by the upstream-reported usage.cost
+	// (OpenRouter only); the synced model_reference_prices row is display and
+	// pre-consume estimation only.
+	BillingModeUsageCost    = "usage_cost"
 	BillingModeField        = "billing_mode"
 	BillingExprField        = "billing_expr"
 	PluginBillingExprOption = "billing_setting.plugin_billing_expr"
